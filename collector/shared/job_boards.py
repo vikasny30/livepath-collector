@@ -344,7 +344,115 @@ class AshbyProvider(JobBoardProvider):
         return results
 
 
-_PROVIDERS = {"greenhouse": GreenhouseProvider(), "lever": LeverProvider(), "ashby": AshbyProvider()}
+class WorkdayProvider(JobBoardProvider):
+    """Workday's public job-search endpoint, the one each company's own careers site calls
+    (used by most large pharma, manufacturing, retail and finance companies). The slug is
+    "<tenant>.wd<N>/<site>", e.g. "bristolmyerssquibb.wd5/BMS". Workday rate-limits quickly,
+    so every request goes through one shared pacer and backs off on HTTP 429."""
+
+    SEARCHES = ("director", "vice president", "head of", "chief")
+    PAGE = 20
+    MAX_PAGES_PER_SEARCH = 5
+    MAX_DETAILS = 8
+    MIN_INTERVAL = 0.6
+    _lock = __import__("threading").Lock()
+    _last = [0.0]
+
+    @staticmethod
+    def parts(slug: str):
+        host, site = slug.split("/", 1)
+        return f"https://{host}.myworkdayjobs.com", host.split(".")[0], site
+
+    def _request(self, method: str, url: str, **kw):
+        import time
+        for wait in (0, 3, 8, 20):
+            if wait:
+                time.sleep(wait)
+            with self._lock:
+                gap = self.MIN_INTERVAL - (time.monotonic() - self._last[0])
+                if gap > 0:
+                    time.sleep(gap)
+                self._last[0] = time.monotonic()
+            headers = {"User-Agent": "Mozilla/5.0 (compatible; LivePathCollector/1.0)", "Accept": "application/json"}
+            if method == "POST":
+                headers["Content-Type"] = "application/json"
+            resp = requests.request(method, url, headers=headers, timeout=REQUEST_TIMEOUT, **kw)
+            if resp.status_code != 429:
+                resp.raise_for_status()
+                return resp.json()
+        resp.raise_for_status()
+
+    def probe_jobs(self, slug: str) -> List[Dict[str, Any]]:
+        """One page of one search, no detail pages: enough to tell a live board from a dead one."""
+        return self.fetch_raw_jobs(slug, searches=self.SEARCHES[:1], pages=1, details=0)
+
+    def fetch_raw_jobs(self, slug: str, searches=None, pages=None, details=None) -> List[Dict[str, Any]]:
+        base, tenant, site = self.parts(slug)
+        api = f"{base}/wday/cxs/{tenant}/{site}"
+        seen: Dict[str, Dict[str, Any]] = {}
+        for term in searches or self.SEARCHES:
+            for page in range(self.MAX_PAGES_PER_SEARCH if pages is None else pages):
+                data = self._request("POST", f"{api}/jobs", json={"appliedFacets": {}, "limit": self.PAGE,
+                                                                  "offset": page * self.PAGE, "searchText": term})
+                posts = data.get("jobPostings") or []
+                for j in posts:
+                    if j.get("externalPath") and LEADERSHIP_TITLE_PATTERN.search(j.get("title") or ""):
+                        seen.setdefault(j["externalPath"], j)
+                if len(posts) < self.PAGE:
+                    break
+        jobs = sorted(seen.values(), key=lambda j: classify_function(j.get("title", "")) != "engineering")
+        for j in jobs[:self.MAX_DETAILS if details is None else details]:
+            try:
+                info = self._request("GET", f"{api}{j['externalPath']}").get("jobPostingInfo") or {}
+                j["_description_html"] = info.get("jobDescription") or ""
+                j["_start_date"] = info.get("startDate")
+            except Exception:
+                pass
+        for j in jobs:
+            j["_base"], j["_site"] = base, site
+        return jobs
+
+    @staticmethod
+    def posted_date(posted_on: str, start_date: Optional[str]) -> Optional[str]:
+        """The posting date: Workday's own start date when the detail page gave it, else
+        "Posted Today / Yesterday / N Days Ago" counted back from today. "30+ Days Ago" is not
+        a date, so it gives None."""
+        from datetime import datetime, timedelta, timezone
+        if start_date:
+            return f"{start_date[:10]}T00:00:00Z"
+        t = (posted_on or "").lower()
+        days = 0 if "today" in t else 1 if "yesterday" in t else None
+        m = re.search(r"posted (\d+) days? ago", t)
+        if m:
+            days = int(m.group(1))
+        if days is None:
+            return None
+        return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT00:00:00Z")
+
+    def normalize(self, company: str, raw_jobs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        results = []
+        for job in raw_jobs:
+            title = job.get("title", "")
+            description_text = BeautifulSoup(job.get("_description_html", ""), "html.parser").get_text(" ", strip=True)[:DESCRIPTION_TEXT_LIMIT]
+            path = job.get("externalPath", "")
+            results.append({
+                "job_id": (job.get("bulletFields") or [path])[0],
+                "company": company,
+                "title": title,
+                "location": job.get("locationsText", "") or "",
+                "department": "",
+                "description_text": description_text,
+                "url": f"{job.get('_base', '')}/{job.get('_site', '')}{path}",
+                "posted_at": self.posted_date(job.get("postedOn", ""), job.get("_start_date")),
+                "provider": "workday",
+                "role_track": classify_role_track(title),
+                "comp_range": extract_comp_range(description_text),
+                "seniority_years_min": extract_seniority_years_min(description_text),
+            })
+        return results
+
+
+_PROVIDERS = {"greenhouse": GreenhouseProvider(), "lever": LeverProvider(), "ashby": AshbyProvider(), "workday": WorkdayProvider()}
 
 
 def fetch_company_jobs(company: str, limit: int = MAX_JOBS_PER_COMPANY, meta: Dict[str, str] = None) -> List[Dict[str, Any]]:

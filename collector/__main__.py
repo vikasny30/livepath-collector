@@ -2,7 +2,7 @@
 import argparse
 import json
 
-STEPS = ("seed", "verify", "discover", "jobs", "leaders", "audit", "statements", "funding")
+STEPS = ("seed", "industries", "verify", "discover", "jobs", "leaders", "audit", "statements", "funding")
 
 
 def main() -> None:
@@ -16,6 +16,9 @@ def main() -> None:
     from collector import companies
     if "seed" in steps:
         report["seed"] = companies.load_seed() if not args.dry_run else len(companies.seed_rows())
+    if "industries" in steps:
+        from collector import wikidata
+        report["industries"] = wikidata.run(args.dry_run)
     if "verify" in steps:
         report["verify"] = companies.verify_proposed(args.dry_run)
     if "discover" in steps:

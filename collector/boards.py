@@ -1,11 +1,14 @@
 """Finds a company's public job board.
 
 Tries the slugs a company is likely to use on Greenhouse, Lever and Ashby, and keeps the one
-that returns real postings with leadership roles among them. Used for the top-100 seed and,
+that returns real postings with leadership roles among them. Failing that, reads the
+company's careers pages for a link to its Workday board (most large non-tech companies). Used for the top-100 seed and,
 later, for any company a user adds. Never guesses: no board found means None.
 """
 import re
 from typing import Dict, List, Optional
+
+import requests
 
 from collector.shared.job_boards import _PROVIDERS, LEADERSHIP_TITLE_PATTERN
 
@@ -30,7 +33,7 @@ def probe(provider: str, slug: str) -> Optional[Dict]:
     """{"provider", "slug", "total", "leadership"} if the board exists and has postings."""
     p = _PROVIDERS[provider]
     try:
-        raw = p.fetch_raw_jobs(slug)
+        raw = p.probe_jobs(slug) if hasattr(p, "probe_jobs") else p.fetch_raw_jobs(slug)
     except Exception:
         return None
     if not raw:
@@ -54,6 +57,41 @@ def mentions_company(sample: str, name: str, domain: str = "") -> bool:
     return " " in full and full in sample
 
 
+WORKDAY_LINK = re.compile(r"https?://([a-z0-9-]+\.wd\d+)\.myworkdayjobs\.com/(?:[a-z]{2}-[A-Z]{2}/)?([A-Za-z0-9_\-]+)")
+WORKDAY_NOT_SITES = {"login", "wday", "en-US", "job", "details"}
+
+
+def careers_pages(domain: str) -> List[str]:
+    d = (domain or "").lower().strip().removeprefix("www.")
+    if not d:
+        return []
+    return [f"https://careers.{d}", f"https://jobs.{d}", f"https://www.{d}/careers", f"https://www.{d}/careers/",
+            f"https://www.{d}/about/careers", f"https://www.{d}/jobs"]
+
+
+def workday_slugs(html: str) -> List[str]:
+    """"<tenant>.wd<N>/<site>" for every Workday board a page links to, most-linked first."""
+    counts: Dict[str, int] = {}
+    for host, site in WORKDAY_LINK.findall(html or ""):
+        if site not in WORKDAY_NOT_SITES:
+            counts[f"{host}/{site}"] = counts.get(f"{host}/{site}", 0) + 1
+    return sorted(counts, key=lambda k: -counts[k])
+
+
+def find_workday(domain: str) -> List[str]:
+    """Workday boards linked from the company's own careers pages: the company itself
+    points to the board, so it is theirs."""
+    for url in careers_pages(domain):
+        try:
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0 (compatible; LivePathCollector/1.0)"}, timeout=12)
+        except Exception:
+            continue
+        found = workday_slugs(r.text) if r.status_code == 200 else []
+        if found:
+            return found
+    return []
+
+
 def discover_board(name: str, domain: str = "", slugs: Optional[List[str]] = None) -> Optional[Dict]:
     """The best board for a company, or None. Prefers the board with the most leadership roles.
     `verified` is False when the postings don't name the company: such a board needs a
@@ -68,4 +106,11 @@ def discover_board(name: str, domain: str = "", slugs: Optional[List[str]] = Non
             break
     if best:
         best["verified"] = mentions_company(best.pop("sample", ""), name, domain)
-    return best
+        return best
+    for slug in find_workday(domain)[:2]:
+        hit = probe("workday", slug)
+        if hit and hit["leadership"] > 0:
+            hit.pop("sample", None)
+            hit["verified"] = True  # linked from the company's own careers page
+            return hit
+    return None

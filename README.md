@@ -10,7 +10,7 @@ their links and removes any that no longer match.
 
 ## Sources
 
-Free, public sources only: company job boards (Greenhouse, Ashby, Lever), company blogs and
+Free, public sources only: company job boards (Greenhouse, Ashby, Lever, Workday), Wikidata for companies in every industry, company blogs and
 newsrooms, press releases, podcast transcripts, GDELT, Bing News, Hacker News and Bluesky.
 Never LinkedIn. See [docs/data-pipeline.md](docs/data-pipeline.md) for each step.
 

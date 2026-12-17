@@ -196,3 +196,78 @@ class StatementSourceTests(unittest.TestCase):
         xml = b'''<rss xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><item><title>T</title><link>https://x.example/p</link>
         <dc:creator>Jane Doe</dc:creator></item></channel></rss>'''
         self.assertEqual(parse_feed(xml)[0]["author"], "Jane Doe")
+
+
+class WorkdayTests(unittest.TestCase):
+    def test_board_links_found_on_careers_page(self):
+        from collector.boards import workday_slugs
+        html = ('<a href="https://goodyear.wd1.myworkdayjobs.com/en-US/GoodyearCareers">Jobs</a>'
+                '<a href="https://goodyear.wd1.myworkdayjobs.com/GoodyearCareers/job/x">Job</a>'
+                '<a href="https://msd.wd5.myworkdayjobs.com/SearchJobs/login">Sign in</a>')
+        self.assertEqual(workday_slugs(html), ["goodyear.wd1/GoodyearCareers", "msd.wd5/SearchJobs"])
+
+    def test_posted_dates(self):
+        from datetime import datetime, timedelta, timezone
+        from collector.shared.job_boards import WorkdayProvider
+        day = lambda n: (datetime.now(timezone.utc) - timedelta(days=n)).strftime("%Y-%m-%dT00:00:00Z")
+        self.assertEqual(WorkdayProvider.posted_date("Posted Today", None), day(0))
+        self.assertEqual(WorkdayProvider.posted_date("Posted 3 Days Ago", None), day(3))
+        self.assertIsNone(WorkdayProvider.posted_date("Posted 30+ Days Ago", None))
+        self.assertEqual(WorkdayProvider.posted_date("Posted 30+ Days Ago", "2026-11-02"), "2026-11-02T00:00:00Z")
+
+    def test_normalize_links_to_the_posting(self):
+        from collector.shared.job_boards import WorkdayProvider
+        raw = [{"title": "Director, Data Engineering", "externalPath": "/job/Princeton/Director_R1", "locationsText": "Princeton, NJ",
+                "postedOn": "Posted Yesterday", "bulletFields": ["R1"], "_description_html": "<p>Lead the data platform.</p>",
+                "_base": "https://bms.wd5.myworkdayjobs.com", "_site": "BMS"}]
+        job = WorkdayProvider().normalize("BMS", raw)[0]
+        self.assertEqual(job["url"], "https://bms.wd5.myworkdayjobs.com/BMS/job/Princeton/Director_R1")
+        self.assertEqual(job["description_text"], "Lead the data platform.")
+        self.assertEqual(job["provider"], "workday")
+
+    def test_workday_boards_take_turns(self):
+        from unittest import mock
+        from collector import jobs
+        boards = {f"W{i}": {"provider": "workday", "slug": f"w{i}.wd1/S", "last_checked_at": f"2026-12-{10 + i:02d}"} for i in range(5)}
+        boards["G"] = {"provider": "greenhouse", "slug": "g"}
+        seen = []
+        with mock.patch.object(jobs, "WORKDAY_PER_RUN", 2), \
+             mock.patch.object(jobs, "fetch_company_jobs_with_total", side_effect=lambda c, meta: (seen.append(c), ([], 0))[1]):
+            out = jobs.run(boards, dry_run=True)
+        self.assertEqual(sorted(seen), ["G", "W0", "W1"])
+        self.assertEqual(out["workday_waiting"], 3)
+
+
+class IndustryTests(unittest.TestCase):
+    def test_industries_rotate_and_cover_everything(self):
+        from datetime import datetime, timedelta, timezone
+        from collector import wikidata
+        start = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        total = len(wikidata.industries())
+        seen = set()
+        for k in range(-(-total // wikidata.INDUSTRIES_PER_RUN)):
+            seen.update(i["qid"] for i in wikidata.todays_industries(start + timedelta(hours=6 * k)))
+        self.assertEqual(len(seen), total)
+
+    def test_small_dissolved_and_unnamed_companies_skipped(self):
+        from unittest import mock
+        from collector import wikidata
+        b = lambda name, site, emp=None: {"cLabel": {"value": name}, "site": {"value": site}, **({"emp": {"value": emp}} if emp else {})}
+        rows = [b("Acme Pharma", "https://www.acmepharma.com/", "1200"), b("Acme Pharma", "https://acmepharma.de"),
+                b("Tiny Labs", "https://tiny.example", "8"), b("Q123456", "https://x.example"), b("No Site", "")]
+        resp = mock.Mock(status_code=200, json=lambda: {"results": {"bindings": rows}})
+        with mock.patch.object(wikidata.requests, "get", return_value=resp):
+            out = wikidata.companies_in("Q507443", "pharmaceutical industry")
+        self.assertEqual(out, [{"name": "Acme Pharma", "domain": "acmepharma.com", "category": "pharmaceutical industry"}])
+
+    def test_user_added_companies_discovered_first(self):
+        from unittest import mock
+        from collector import companies
+        rows = [{"name": "Wiki Co", "source": "seed", "created_at": "2026-12-01"},
+                {"name": "User Co", "source": "user", "created_at": "2026-12-15"}]
+        tried = []
+        with mock.patch.object(companies.store, "companies", return_value=rows), \
+             mock.patch.object(companies, "discover_board", side_effect=lambda n, d: tried.append(n)):
+            out = companies.discover_pending(dry_run=True, limit=1)
+        self.assertEqual(tried, ["User Co"])
+        self.assertEqual(out["still_waiting"], 1)

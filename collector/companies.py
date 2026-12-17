@@ -51,9 +51,15 @@ def verify_proposed(dry_run: bool = False) -> Dict[str, int]:
     return {"proposed": len(rows), "promoted": promoted}
 
 
-def discover_pending(dry_run: bool = False) -> Dict[str, int]:
-    """Finds boards for companies users added (status pending_discovery)."""
-    rows = store.companies(["pending_discovery"]) or []
+# Discovery tries about 15 board addresses and a few careers pages per company, so each run
+# takes a batch: companies users added first, then the oldest additions.
+DISCOVER_PER_RUN = 120
+
+
+def discover_pending(dry_run: bool = False, limit: int = DISCOVER_PER_RUN) -> Dict[str, int]:
+    """Finds job boards for companies waiting for discovery (status pending_discovery)."""
+    waiting = store.companies(["pending_discovery"]) or []
+    rows = sorted(waiting, key=lambda c: (c.get("source") != "user", c.get("created_at") or ""))[:limit]
     found = 0
     for c in rows:
         board = discover_board(c["name"], c.get("domain") or "")
@@ -64,7 +70,7 @@ def discover_pending(dry_run: bool = False) -> Dict[str, int]:
         fields["last_checked_at"] = store.now_iso()
         if not dry_run:
             store.update_company(c["name"], fields)
-    return {"pending": len(rows), "found": found}
+    return {"checked": len(rows), "found": found, "still_waiting": len(waiting) - len(rows)}
 
 
 def active_boards() -> Dict[str, Dict[str, str]]:
@@ -72,6 +78,7 @@ def active_boards() -> Dict[str, Dict[str, str]]:
     built into the app when the companies table isn't available yet."""
     rows = store.companies(["active"])
     if rows:
-        return {c["name"]: {"provider": c["provider"], "slug": c["slug"]} for c in rows if c.get("provider") and c.get("slug")}
+        return {c["name"]: {"provider": c["provider"], "slug": c["slug"], "last_checked_at": c.get("last_checked_at") or ""}
+                for c in rows if c.get("provider") and c.get("slug")}
     from collector.shared.job_boards import JOB_BOARD_COMPANIES
     return dict(JOB_BOARD_COMPANIES)

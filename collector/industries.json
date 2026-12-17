@@ -1,0 +1,595 @@
+{
+ "source": "Wikidata industries (P452) with at least 150 companies that list a website, 2026-12-17",
+ "industries": [
+  {
+   "qid": "Q126793",
+   "label": "retail",
+   "companies": 4317
+  },
+  {
+   "qid": "Q941594",
+   "label": "video game industry",
+   "companies": 4228
+  },
+  {
+   "qid": "Q880371",
+   "label": "software industry",
+   "companies": 3856
+  },
+  {
+   "qid": "Q837171",
+   "label": "financial services",
+   "companies": 3831
+  },
+  {
+   "qid": "Q190117",
+   "label": "automotive industry",
+   "companies": 2119
+  },
+  {
+   "qid": "Q11644505",
+   "label": "brewing industry",
+   "companies": 1747
+  },
+  {
+   "qid": "Q484847",
+   "label": "e-commerce",
+   "companies": 1594
+  },
+  {
+   "qid": "Q3972943",
+   "label": "publishing",
+   "companies": 1570
+  },
+  {
+   "qid": "Q540912",
+   "label": "food industry",
+   "companies": 1536
+  },
+  {
+   "qid": "Q187939",
+   "label": "industrial manufacturing",
+   "companies": 1360
+  },
+  {
+   "qid": "Q11660",
+   "label": "artificial intelligence",
+   "companies": 1346
+  },
+  {
+   "qid": "Q2401742",
+   "label": "telecommunications industry",
+   "companies": 1337
+  },
+  {
+   "qid": "Q11661",
+   "label": "information technology",
+   "companies": 1096
+  },
+  {
+   "qid": "Q1495452",
+   "label": "hospitality industry",
+   "companies": 992
+  },
+  {
+   "qid": "Q862571",
+   "label": "petroleum industry",
+   "companies": 989
+  },
+  {
+   "qid": "Q11828862",
+   "label": "clothing industry",
+   "companies": 897
+  },
+  {
+   "qid": "Q507443",
+   "label": "pharmaceutical industry",
+   "companies": 889
+  },
+  {
+   "qid": "Q418",
+   "label": "telecommunications",
+   "companies": 867
+  },
+  {
+   "qid": "Q31207",
+   "label": "health care",
+   "companies": 860
+  },
+  {
+   "qid": "Q3477363",
+   "label": "aerospace industry",
+   "companies": 826
+  },
+  {
+   "qid": "Q57774188",
+   "label": "financial sector",
+   "companies": 821
+  },
+  {
+   "qid": "Q806718",
+   "label": "economics of banking",
+   "companies": 777
+  },
+  {
+   "qid": "Q49389",
+   "label": "tourism",
+   "companies": 712
+  },
+  {
+   "qid": "Q385378",
+   "label": "construction",
+   "companies": 710
+  },
+  {
+   "qid": "Q16319025",
+   "label": "fintech",
+   "companies": 698
+  },
+  {
+   "qid": "Q43183",
+   "label": "insurance",
+   "companies": 693
+  },
+  {
+   "qid": "Q1415395",
+   "label": "film industry",
+   "companies": 679
+  },
+  {
+   "qid": "Q474200",
+   "label": "shipbuilding",
+   "companies": 607
+  },
+  {
+   "qid": "Q101333",
+   "label": "mechanical engineering",
+   "companies": 603
+  },
+  {
+   "qid": "Q1660132",
+   "label": "real estate industry",
+   "companies": 588
+  },
+  {
+   "qid": "Q15067276",
+   "label": "health care industry",
+   "companies": 571
+  },
+  {
+   "qid": "Q207652",
+   "label": "chemical industry",
+   "companies": 566
+  },
+  {
+   "qid": "Q638608",
+   "label": "software development",
+   "companies": 559
+  },
+  {
+   "qid": "Q177777",
+   "label": "logistics",
+   "companies": 556
+  },
+  {
+   "qid": "Q3510521",
+   "label": "computer security",
+   "companies": 540
+  },
+  {
+   "qid": "Q12752882",
+   "label": "cosmetics industry",
+   "companies": 539
+  },
+  {
+   "qid": "Q11707",
+   "label": "restaurant",
+   "companies": 535
+  },
+  {
+   "qid": "Q11033",
+   "label": "mass media",
+   "companies": 526
+  },
+  {
+   "qid": "Q2151621",
+   "label": "energy industry",
+   "companies": 508
+  },
+  {
+   "qid": "Q220695",
+   "label": "wholesale",
+   "companies": 500
+  },
+  {
+   "qid": "Q56598901",
+   "label": "mobile phone industry",
+   "companies": 500
+  },
+  {
+   "qid": "Q607081",
+   "label": "textile industry",
+   "companies": 483
+  },
+  {
+   "qid": "Q39809",
+   "label": "marketing",
+   "companies": 480
+  },
+  {
+   "qid": "Q130370834",
+   "label": "hospitals and rehabilitation",
+   "companies": 468
+  },
+  {
+   "qid": "Q22687",
+   "label": "bank",
+   "companies": 462
+  },
+  {
+   "qid": "Q392933",
+   "label": "arms industry",
+   "companies": 460
+  },
+  {
+   "qid": "Q12684",
+   "label": "fashion",
+   "companies": 447
+  },
+  {
+   "qid": "Q7108",
+   "label": "biotechnology",
+   "companies": 436
+  },
+  {
+   "qid": "Q44497",
+   "label": "mining",
+   "companies": 430
+  },
+  {
+   "qid": "Q173799",
+   "label": "entertainment",
+   "companies": 428
+  },
+  {
+   "qid": "Q3565868",
+   "label": "rail transport",
+   "companies": 426
+  },
+  {
+   "qid": "Q130286",
+   "label": "business and other management consultancy activities",
+   "companies": 400
+  },
+  {
+   "qid": "Q4899370",
+   "label": "beverage industry",
+   "companies": 397
+  },
+  {
+   "qid": "Q2518196",
+   "label": "insurance industry",
+   "companies": 388
+  },
+  {
+   "qid": "Q100269062",
+   "label": "cryptocurrency industry",
+   "companies": 382
+  },
+  {
+   "qid": "Q5358497",
+   "label": "electronics industry",
+   "companies": 382
+  },
+  {
+   "qid": "Q37038",
+   "label": "advertising",
+   "companies": 379
+  },
+  {
+   "qid": "Q11650",
+   "label": "electronics",
+   "companies": 370
+  },
+  {
+   "qid": "Q11451",
+   "label": "agriculture",
+   "companies": 364
+  },
+  {
+   "qid": "Q13405640",
+   "label": "construction industry",
+   "companies": 360
+  },
+  {
+   "qid": "Q1601153",
+   "label": "perfumes industry",
+   "companies": 352
+  },
+  {
+   "qid": "Q73768396",
+   "label": "consumer electronics industry",
+   "companies": 343
+  },
+  {
+   "qid": "Q7590",
+   "label": "transport",
+   "companies": 340
+  },
+  {
+   "qid": "Q1540863",
+   "label": "information technology consulting",
+   "companies": 336
+  },
+  {
+   "qid": "Q56611639",
+   "label": "media industry",
+   "companies": 334
+  },
+  {
+   "qid": "Q1254596",
+   "label": "software as a service",
+   "companies": 334
+  },
+  {
+   "qid": "Q1068473",
+   "label": "educational technology",
+   "companies": 329
+  },
+  {
+   "qid": "Q12271",
+   "label": "architecture",
+   "companies": 327
+  },
+  {
+   "qid": "Q695829",
+   "label": "real estate development",
+   "companies": 326
+  },
+  {
+   "qid": "Q41958",
+   "label": "food service",
+   "companies": 320
+  },
+  {
+   "qid": "Q2285982",
+   "label": "iron and steel industry",
+   "companies": 317
+  },
+  {
+   "qid": "Q932586",
+   "label": "film production",
+   "companies": 316
+  },
+  {
+   "qid": "Q1494322",
+   "label": "legal services",
+   "companies": 311
+  },
+  {
+   "qid": "Q43015",
+   "label": "finance",
+   "companies": 290
+  },
+  {
+   "qid": "Q75",
+   "label": "Internet",
+   "companies": 287
+  },
+  {
+   "qid": "Q2316331",
+   "label": "electric power industry",
+   "companies": 287
+  },
+  {
+   "qid": "Q112165919",
+   "label": "book publishing",
+   "companies": 261
+  },
+  {
+   "qid": "Q16023725",
+   "label": "publishing industry",
+   "companies": 253
+  },
+  {
+   "qid": "Q9323634",
+   "label": "tourism industry",
+   "companies": 241
+  },
+  {
+   "qid": "Q778575",
+   "label": "conglomerate",
+   "companies": 241
+  },
+  {
+   "qid": "Q19595701",
+   "label": "entertainment industry",
+   "companies": 238
+  },
+  {
+   "qid": "Q289",
+   "label": "television",
+   "companies": 237
+  },
+  {
+   "qid": "Q132898730",
+   "label": "computer hardware industry",
+   "companies": 236
+  },
+  {
+   "qid": "Q155930",
+   "label": "water transport",
+   "companies": 233
+  },
+  {
+   "qid": "Q11016",
+   "label": "technology",
+   "companies": 233
+  },
+  {
+   "qid": "Q180388",
+   "label": "waste management",
+   "companies": 226
+  },
+  {
+   "qid": "Q2516512",
+   "label": "transport industry",
+   "companies": 214
+  },
+  {
+   "qid": "Q29584334",
+   "label": "financial service activities, except insurance and pension funding",
+   "companies": 208
+  },
+  {
+   "qid": "Q56611700",
+   "label": "Internet industry",
+   "companies": 207
+  },
+  {
+   "qid": "Q1368944",
+   "label": "game industry",
+   "companies": 205
+  },
+  {
+   "qid": "Q171141",
+   "label": "gastronomy",
+   "companies": 203
+  },
+  {
+   "qid": "Q15078788",
+   "label": "broadcasting",
+   "companies": 203
+  },
+  {
+   "qid": "Q483639",
+   "label": "cloud computing",
+   "companies": 196
+  },
+  {
+   "qid": "Q112166038",
+   "label": "activities of head offices",
+   "companies": 195
+  },
+  {
+   "qid": "Q601401",
+   "label": "trade",
+   "companies": 194
+  },
+  {
+   "qid": "Q190637",
+   "label": "web design",
+   "companies": 193
+  },
+  {
+   "qid": "Q765633",
+   "label": "aviation",
+   "companies": 192
+  },
+  {
+   "qid": "Q2729047",
+   "label": "space industry",
+   "companies": 191
+  },
+  {
+   "qid": "Q81799",
+   "label": "fast food",
+   "companies": 187
+  },
+  {
+   "qid": "Q27686",
+   "label": "hotel",
+   "companies": 187
+  },
+  {
+   "qid": "Q2072431",
+   "label": "passenger transport",
+   "companies": 187
+  },
+  {
+   "qid": "Q1341477",
+   "label": "energy supply",
+   "companies": 187
+  },
+  {
+   "qid": "Q651658",
+   "label": "freight transport",
+   "companies": 184
+  },
+  {
+   "qid": "Q383973",
+   "label": "electricity generation",
+   "companies": 183
+  },
+  {
+   "qid": "Q4290",
+   "label": "investment",
+   "companies": 182
+  },
+  {
+   "qid": "Q63769412",
+   "label": "consulting",
+   "companies": 179
+  },
+  {
+   "qid": "Q1951366",
+   "label": "public utility",
+   "companies": 178
+  },
+  {
+   "qid": "Q1957908",
+   "label": "manufacture of machinery and equipment",
+   "companies": 178
+  },
+  {
+   "qid": "Q627371",
+   "label": "food processing",
+   "companies": 178
+  },
+  {
+   "qid": "Q1924906",
+   "label": "metal industry",
+   "companies": 176
+  },
+  {
+   "qid": "Q11023",
+   "label": "engineering",
+   "companies": 175
+  },
+  {
+   "qid": "Q2986369",
+   "label": "semiconductor industry",
+   "companies": 174
+  },
+  {
+   "qid": "Q16955053",
+   "label": "defence industry",
+   "companies": 173
+  },
+  {
+   "qid": "Q1193236",
+   "label": "news media",
+   "companies": 172
+  },
+  {
+   "qid": "Q14864997",
+   "label": "investment management",
+   "companies": 168
+  },
+  {
+   "qid": "Q11990434",
+   "label": "furniture industry",
+   "companies": 167
+  },
+  {
+   "qid": "Q11425",
+   "label": "animation",
+   "companies": 162
+  },
+  {
+   "qid": "Q1875606",
+   "label": "aircraft industry",
+   "companies": 157
+  }
+ ]
+}
