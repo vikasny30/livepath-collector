@@ -1,0 +1,372 @@
+{
+ "OpenAI": [
+  {
+   "name": "Greg Brockman",
+   "role": "President & Co-Founder"
+  },
+  {
+   "name": "Uday Ruddarraju",
+   "role": "Head of Compute & Infra"
+  }
+ ],
+ "Anthropic": [
+  {
+   "name": "Dario Amodei",
+   "role": "CEO & Co-Founder"
+  },
+  {
+   "name": "Jared Kaplan",
+   "role": "Chief Science Officer"
+  },
+  {
+   "name": "Rahul Patil",
+   "role": "CTO"
+  }
+ ],
+ "Meta": [
+  {
+   "name": "Andrew Bosworth (Boz)",
+   "role": "CTO"
+  },
+  {
+   "name": "Maher Saba",
+   "role": "VP of Applied AI Engineering"
+  }
+ ],
+ "Google": [
+  {
+   "name": "Demis Hassabis",
+   "role": "CEO, Google DeepMind"
+  },
+  {
+   "name": "Chandu Thota",
+   "role": "VP of Engineering"
+  }
+ ],
+ "NVIDIA": [
+  {
+   "name": "Bill Dally",
+   "role": "Chief Scientist & SVP of Research"
+  },
+  {
+   "name": "Rev Lebaredian",
+   "role": "VP of Omniverse & Simulation"
+  }
+ ],
+ "Apple": [
+  {
+   "name": "Craig Federighi",
+   "role": "SVP of Software Engineering"
+  },
+  {
+   "name": "Amar Subramanya",
+   "role": "VP of AI"
+  }
+ ],
+ "Perplexity AI": [
+  {
+   "name": "Aravind Srinivas",
+   "role": "CEO & Co-Founder"
+  },
+  {
+   "name": "Denis Yarats",
+   "role": "CTO & Co-Founder"
+  }
+ ],
+ "Mistral AI": [
+  {
+   "name": "Arthur Mensch",
+   "role": "CEO & Co-Founder"
+  },
+  {
+   "name": "Guillaume Lample",
+   "role": "Chief Scientist"
+  }
+ ],
+ "YouTube": [
+  {
+   "name": "Neal Mohan",
+   "role": "CEO"
+  },
+  {
+   "name": "Sam Chang",
+   "role": "VP of Engineering & Media Infra"
+  }
+ ],
+ "Netflix": [
+  {
+   "name": "Elizabeth Stone",
+   "role": "Chief Product & Technology Officer (CPTO)"
+  },
+  {
+   "name": "Eunice Kim",
+   "role": "Chief Product Officer"
+  }
+ ],
+ "Stripe": [
+  {
+   "name": "Will Gaybrick",
+   "role": "President of Product & Engineering"
+  }
+ ],
+ "Microsoft": [
+  {
+   "name": "Kevin Scott",
+   "role": "Chief Technology Officer & EVP of AI"
+  },
+  {
+   "name": "Jay Parikh",
+   "role": "Executive Vice President, CoreAI - Platform and Tools"
+  }
+ ],
+ "Amazon": [
+  {
+   "name": "Swami Sivasubramanian",
+   "role": "VP, Agentic AI & Emerging Technologies, AWS"
+  },
+  {
+   "name": "Werner Vogels",
+   "role": "VP & Chief Technology Officer, Amazon.com"
+  }
+ ],
+ "IBM": [
+  {
+   "name": "Rob Thomas",
+   "role": "Senior Vice President, Software and Chief Commercial Officer"
+  }
+ ],
+ "Salesforce": [
+  {
+   "name": "Muralidhar Krishnaprasad",
+   "role": "President and CTO, Unified Agentforce Platform"
+  }
+ ],
+ "Oracle": [
+  {
+   "name": "Juan Loaiza",
+   "role": "Executive Vice President, Mission-Critical Database Technologies"
+  }
+ ],
+ "SAP": [
+  {
+   "name": "Philipp Herzig",
+   "role": "Chief Technology Officer & Chief Product Officer, Business AI Platform"
+  }
+ ],
+ "Adobe": [
+  {
+   "name": "Ely Greenfield",
+   "role": "CTO, Creativity & Productivity (Digital Media/Creative Cloud)"
+  }
+ ],
+ "ServiceNow": [
+  {
+   "name": "Pat Casey",
+   "role": "Chief Technology Officer & EVP of DevOps"
+  },
+  {
+   "name": "Amit Zavery",
+   "role": "President, Chief Product Officer & COO"
+  }
+ ],
+ "Snowflake": [
+  {
+   "name": "Thierry Cruanes",
+   "role": "Co-founder & Chief Technology Officer"
+  },
+  {
+   "name": "Christian Kleinerman",
+   "role": "Executive Vice President, Product"
+  }
+ ],
+ "Databricks": [
+  {
+   "name": "Matei Zaharia",
+   "role": "Co-founder & Chief Technology Officer"
+  }
+ ],
+ "Scale AI": [
+  {
+   "name": "Vijay Karunamurthy",
+   "role": "Field Chief Technology Officer"
+  }
+ ],
+ "Cohere": [
+  {
+   "name": "Phil Blunsom",
+   "role": "Chief Technology Officer"
+  },
+  {
+   "name": "Rachad Alao",
+   "role": "VP of Product Engineering"
+  }
+ ],
+ "Cerebras": [
+  {
+   "name": "Sean Lie",
+   "role": "Co-Founder & Chief Hardware Architect"
+  }
+ ],
+ "Groq": [
+  {
+   "name": "Sinclair Schuller",
+   "role": "Chief Technology Officer"
+  }
+ ],
+ "Together AI": [
+  {
+   "name": "Ce Zhang",
+   "role": "Co-Founder & Chief Technology Officer"
+  },
+  {
+   "name": "Vipul Ved Prakash",
+   "role": "Co-Founder & Chief Executive Officer"
+  }
+ ],
+ "Hugging Face": [
+  {
+   "name": "Julien Chaumond",
+   "role": "Co-Founder & Chief Technology Officer"
+  }
+ ],
+ "CoreWeave": [
+  {
+   "name": "Peter Salanki",
+   "role": "Co-Founder & Chief Technology Officer"
+  },
+  {
+   "name": "Chen Goldberg",
+   "role": "Executive Vice President, Product & Engineering"
+  }
+ ],
+ "Palantir": [
+  {
+   "name": "Shyam Sankar",
+   "role": "Chief Technology Officer & Executive Vice President"
+  }
+ ],
+ "Runway": [
+  {
+   "name": "Kamil Sindi",
+   "role": "Chief Technology Officer"
+  }
+ ],
+ "Snap": [
+  {
+   "name": "Robert \"Bobby\" Murphy",
+   "role": "Co-Founder & Chief Technology Officer"
+  }
+ ],
+ "Uber": [
+  {
+   "name": "Praveen Neppalli Naga",
+   "role": "Chief Technology Officer, Mobility & Delivery"
+  }
+ ],
+ "Airbnb": [
+  {
+   "name": "Ahmad Al-Dahle",
+   "role": "Chief Technology Officer"
+  }
+ ],
+ "Spotify": [
+  {
+   "name": "Niklas Gustavsson",
+   "role": "VP, Engineering & Chief Architect"
+  }
+ ],
+ "Shopify": [
+  {
+   "name": "Mikhail Parakhin",
+   "role": "Chief Technology Officer"
+  },
+  {
+   "name": "Farhan Thawar",
+   "role": "VP and Head of Engineering"
+  }
+ ],
+ "Block": [
+  {
+   "name": "Dhanji R. Prasanna",
+   "role": "Technology Lead (formerly Chief Technology Officer)"
+  }
+ ],
+ "PayPal": [
+  {
+   "name": "Srini Venkatesan",
+   "role": "Executive Vice President & Chief Technology Officer"
+  },
+  {
+   "name": "Prakhar Mehrotra",
+   "role": "SVP, Global Head of AI"
+  }
+ ],
+ "LinkedIn": [
+  {
+   "name": "Raghu Hiremagalur",
+   "role": "CTO and VP, Engineering"
+  }
+ ],
+ "ByteDance": [
+  {
+   "name": "Yonghui Wu",
+   "role": "Head of Foundational Research, Seed AI Team"
+  }
+ ],
+ "Tesla": [
+  {
+   "name": "Ashok Elluswamy",
+   "role": "Vice President of AI Software (also leading Optimus robotics program)"
+  }
+ ],
+ "Samsung": [
+  {
+   "name": "Janghyun Yoon",
+   "role": "President & CTO, Device eXperience Division; Head of Samsung Research"
+  },
+  {
+   "name": "Wonil Roh",
+   "role": "President, Samsung Research America"
+  }
+ ],
+ "Qualcomm": [
+  {
+   "name": "Baaziz Achour",
+   "role": "EVP & Chief Technology Officer, Qualcomm Technologies"
+  }
+ ],
+ "Intel": [
+  {
+   "name": "Pushkar Ranade",
+   "role": "Chief Technology Officer, Intel Corporation"
+  }
+ ],
+ "AMD": [
+  {
+   "name": "Mark Papermaster",
+   "role": "Chief Technology Officer & EVP"
+  }
+ ],
+ "Waymo": [
+  {
+   "name": "Satish Jeyachandran",
+   "role": "Vice President, Engineering"
+  }
+ ],
+ "ElevenLabs": [
+  {
+   "name": "Piotr Dabkowski",
+   "role": "Co-Founder & Chief Technology Officer"
+  }
+ ],
+ "Figma": [
+  {
+   "name": "Kris Rasmussen",
+   "role": "Chief Architect (moved from CTO to Chief Architect, Aug 2026; Figma is actively searching for a new CTO)"
+  },
+  {
+   "name": "Marcel Weekes",
+   "role": "VP, Product Engineering"
+  }
+ ]
+}

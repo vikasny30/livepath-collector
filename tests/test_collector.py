@@ -1,0 +1,198 @@
+"""The collector's pure logic: funding headlines, index-page links, board identity, topics,
+the seed list."""
+import json
+import os
+import unittest
+
+from collector import audit, funding, topics
+from collector.boards import candidate_slugs, mentions_company
+
+
+class FundingHeadlineTests(unittest.TestCase):
+    def test_startup_rounds(self):
+        e = funding.parse_headline("Halter Corrals $255M For AI-Powered Cattle Collars In Year's Largest Agtech Deal")
+        self.assertEqual((e["company"], e["amount_usd"]), ("Halter", 255_000_000))
+        e = funding.parse_headline("Acme Raises $40M Series B To Build Agents")
+        self.assertEqual(e["round"], "Series B")
+        self.assertTrue(funding.qualifies(e))
+        self.assertFalse(funding.qualifies(funding.parse_headline("Foo Lands $12M Seed Round")))
+
+    def test_descriptors_are_stripped(self):
+        self.assertEqual(funding.parse_headline("AI search startup Exa raises $500M at $7B valuation")["company"], "Exa")
+        self.assertEqual(funding.parse_headline("AI rollup startup Aries Global lands $500M in non-dilutive funding")["company"], "Aries Global")
+        self.assertEqual(funding.parse_headline("Robotics startup Mecka raises $126M at $1.4B valuation")["company"], "Mecka")
+
+    def test_funds_and_investors_are_not_startups(self):
+        for title in ("Three former Sequoia investors raise $335M to make 20 bets on Indian founders",
+                      "Fintech VC Ribbit Capital eyes $1.5B across 3 new funds",
+                      "Helsing backer Plural raises $1.1B to fund Europe's next moonshots",
+                      "Northzone raises $1B to back European founders",
+                      "T. Rowe Price raises $880M for late-stage startups"):
+            self.assertIsNone(funding.parse_headline(title), title)
+
+
+class ExcerptTests(unittest.TestCase):
+    def test_keeps_sentences_around_the_name(self):
+        from collector.statements import excerpt
+        text = "Intro. Other news. Patil said inference matters most. More detail here. Unrelated end."
+        out = excerpt(text, "Rahul Patil")
+        self.assertIn("Patil said inference matters most.", out)
+        self.assertIn("Other news.", out)
+        self.assertNotIn("Intro.", out)
+
+
+class AuditTests(unittest.TestCase):
+    def test_index_pages_prove_nothing(self):
+        for url in ("https://stripe.com/newsroom", "https://openai.com/blog", "https://openai.com/blog/", "https://x.ai", ""):
+            self.assertTrue(audit.is_index_url(url), url)
+        self.assertFalse(audit.is_index_url("https://www.anthropic.com/news/claude-inference"))
+
+
+class BoardIdentityTests(unittest.TestCase):
+    def test_domain_or_full_multiword_name(self):
+        self.assertTrue(mentions_company("we are shield ai, building hivemind", "Shield AI"))
+        self.assertTrue(mentions_company("join us at neon.tech", "Neon", "neon.tech"))
+        self.assertFalse(mentions_company("neon is a digital bank in brazil", "Neon", "neon.tech"))
+        self.assertFalse(mentions_company("figure is a lending company", "Figure AI", "figure.ai"))
+
+    def test_slugs(self):
+        self.assertIn("grafana", candidate_slugs("Grafana Labs"))
+        self.assertIn("shield", candidate_slugs("Shield AI", "shield.ai"))
+
+
+class TopicTests(unittest.TestCase):
+    def test_shared_topics(self):
+        a = topics.tag("We are scaling inference serving for Claude")
+        b = topics.tag("Engineering Manager, Inference Infrastructure")
+        self.assertIn("Model Inference & Serving", topics.overlap(a, b))
+
+
+class SeedTests(unittest.TestCase):
+    def test_seed_has_100_companies_with_boards(self):
+        path = os.path.join(os.path.dirname(__file__), "..", "collector", "seed_companies.json")
+        data = json.load(open(path))["companies"]
+        self.assertEqual(len(data), 100)
+        self.assertEqual(len({c["name"] for c in data}), 100)
+        for c in data:
+            self.assertIn(c["provider"], ("greenhouse", "lever", "ashby"))
+            self.assertTrue(c["slug"])
+        names = {c["name"] for c in data}
+        self.assertFalse({"Figure AI", "Neon", "Runway"} & names)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class FreeSourceTests(unittest.TestCase):
+    def _resp(self, payload, status=200):
+        from unittest import mock
+        r = mock.Mock(status_code=status)
+        r.json.return_value = payload
+        r.text = json.dumps(payload)
+        return r
+
+    def test_bluesky_keeps_own_posts_only(self):
+        from unittest import mock
+        from collector import statements
+        feed = {"feed": [
+            {"post": {"uri": "at://did/app.bsky.feed.post/abc", "record": {"text": "We cut inference latency in half across our serving fleet this quarter.", "createdAt": "2026-12-01T00:00:00Z"}}},
+            {"reason": {"$type": "repost"}, "post": {"uri": "at://did/app.bsky.feed.post/def", "record": {"text": "Someone else's long post about distributed systems and things.", "createdAt": "2026-12-01T00:00:00Z"}}},
+            {"post": {"uri": "at://did/app.bsky.feed.post/ghi", "record": {"text": "short", "createdAt": "2026-12-01T00:00:00Z"}}},
+        ]}
+        with mock.patch.object(statements.requests, "get", return_value=self._resp(feed)):
+            posts = statements.bluesky_posts("someone.bsky.social")
+        self.assertEqual([p["url"] for p in posts], ["https://bsky.app/profile/someone.bsky.social/post/abc"])
+
+    def test_gdelt_parsing(self):
+        from unittest import mock
+        from collector import statements
+        payload = {"articles": [{"title": "Patil on inference", "url": "https://news.example/a", "seendate": "20261105T120000Z"}]}
+        with mock.patch.object(statements.requests, "get", return_value=self._resp(payload)), mock.patch.object(statements.time, "sleep"):
+            arts = statements.gdelt_articles("Rahul Patil", "Anthropic")
+        self.assertEqual(arts[0]["published"], "2026-11-05T00:00:00Z")
+        self.assertEqual(arts[0]["source_type"], "news")
+
+
+class LeaderTests(unittest.TestCase):
+    def test_only_names_on_the_page_with_leader_titles(self):
+        from unittest import mock
+        from collector import leaders
+        page = {"url": "https://acme.example/about", "text": "Our team: Jane Doe, CTO. John Roe, Head of Sales."}
+        reply = json.dumps({"leaders": [{"name": "Jane Doe", "title": "CTO"}, {"name": "John Roe", "title": "Head of Sales"},
+                                        {"name": "Ghost Person", "title": "VP Engineering"}]})
+        with mock.patch("collector.shared.llm_client.chat", return_value=reply):
+            out = leaders.extract_leaders("Acme", page)
+        self.assertEqual(out, [{"name": "Jane Doe", "title": "CTO"}])
+
+
+class StatementSourceTests(unittest.TestCase):
+    def test_press_release_patterns(self):
+        from collector.statements import press_quotes
+        text = ('Acme launched Atlas today. “Our customers asked for faster inference across every region, and Atlas delivers it,” '
+                'said Jane Doe, Chief Technology Officer at Acme. Later, Doe said: "We will keep investing in the serving stack for '
+                'agentic workloads next year." Another exec said "something unrelated but long enough to be a real quotation here".')
+        quotes = press_quotes(text, "Jane Doe")
+        self.assertEqual(len(quotes), 2)
+        self.assertTrue(quotes[0].startswith("Our customers asked"))
+        self.assertTrue(quotes[1].startswith("We will keep investing"))
+
+    def test_byline_match(self):
+        from collector.statements import same_person
+        self.assertTrue(same_person("By Jane Doe, CTO", "Jane Doe"))
+        self.assertTrue(same_person("J. Doe", "Jane Doe"))
+        self.assertFalse(same_person("John Doerr", "Jane Doe"))
+        self.assertFalse(same_person("", "Jane Doe"))
+
+    def test_opening_paragraph_is_verbatim(self):
+        from collector.statements import opening
+        html = ("<html><body><nav><p>" + "menu " * 40 + "</p></nav><article><p>Short.</p><p>"
+                "Today we are sharing how we rebuilt our inference platform to serve agent workloads at a fraction of the cost. "
+                "It took two years and a lot of careful work by the team.</p></article></body></html>")
+        self.assertTrue(opening(html).startswith("Today we are sharing how we rebuilt"))
+
+    def test_bing_news_links_go_to_publisher(self):
+        from unittest import mock
+        from collector import statements
+        rss = b'''<rss><channel><item><title>Pfizer CEO on AI</title>
+        <link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fwww.biospace.com%2fa%2fpfizer-ai&amp;c=1</link>
+        <pubDate>Mon, 14 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>'''
+        resp = mock.Mock(status_code=200, content=rss)
+        with mock.patch.object(statements.requests, "get", return_value=resp), mock.patch.object(statements.time, "sleep"):
+            arts = statements.bing_news_articles("Albert Bourla", "Pfizer")
+        self.assertEqual(arts[0]["url"], "https://www.biospace.com/a/pfizer-ai")
+        self.assertEqual(arts[0]["source_type"], "news")
+
+    def test_msn_articles_read_through_article_endpoint(self):
+        from collector.audit import readable_url
+        self.assertEqual(readable_url("https://www.msn.com/en-us/money/news/nvidia-up/ar-AA2jN8y4"),
+                         "https://assets.msn.com/content/view/v2/Detail/en-us/AA2jN8y4")
+        self.assertEqual(readable_url("https://www.fool.com/a"), "https://www.fool.com/a")
+
+    def test_opening_drops_tldr_label(self):
+        from collector.statements import opening
+        html = ("<article><p>TL;DR: Anthropic's new model can find zero-day vulnerabilities on its own, and defenders "
+                "need to patch faster than ever before to keep up with it.</p></article>")
+        self.assertTrue(opening(html).startswith("Anthropic's new model"))
+
+    def test_quote_must_be_credited_to_the_leader(self):
+        from collector.statements import attributed
+        news = ('Gimlet plans 3,000 tokens per second," said Zain Asgar, CEO of Gimlet. "Combining the fastest tokens with '
+                'the highest throughput GPUs delivers the best economics for everyone," said Sean Lie, CTO at Cerebras.')
+        q = "Combining the fastest tokens with the highest throughput GPUs delivers the best economics for everyone"
+        self.assertTrue(attributed(news, q, "Sean Lie"))
+        self.assertFalse(attributed(news, q, "Zain Asgar"))
+        self.assertTrue(attributed('OpenAI president Greg Brockman called it "one of the most severe bugs in recent memory."',
+                                   "one of the most severe bugs in recent memory.", "Greg Brockman"))
+        talk = ("Swyx [00:10:02]: so is inference speed the real bottleneck for everyone building agents? "
+                "Greg [00:10:30]: honestly inference speed is the real bottleneck for agents this year.")
+        self.assertTrue(attributed(talk, "honestly inference speed is the real bottleneck for agents this year", "Greg Brockman"))
+        self.assertFalse(attributed(talk, "so is inference speed the real bottleneck for everyone building agents", "Greg Brockman"))
+        self.assertFalse(attributed("Greg Brockman joined the panel. Later the host said we will ship faster inference next year.",
+                                    "we will ship faster inference next year", "Greg Brockman"))
+
+    def test_feed_author_parsed(self):
+        from collector.statements import parse_feed
+        xml = b'''<rss xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><item><title>T</title><link>https://x.example/p</link>
+        <dc:creator>Jane Doe</dc:creator></item></channel></rss>'''
+        self.assertEqual(parse_feed(xml)[0]["author"], "Jane Doe")
