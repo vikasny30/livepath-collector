@@ -1,6 +1,7 @@
 """The company list: the top-100 seed, companies users add, and funding suggestions."""
 import json
 import os
+import time
 from typing import Dict, List
 
 from collector import store
@@ -52,17 +53,24 @@ def verify_proposed(dry_run: bool = False) -> Dict[str, int]:
 
 
 # Discovery tries about 15 board addresses and a few careers pages per company, so each run
-# takes a batch: companies users added first, then the oldest additions.
-DISCOVER_PER_RUN = 120
+# takes a batch: companies users added first, then the oldest additions. The time budget keeps
+# a run with many slow careers sites inside the workflow's 5 hours; the rest wait for the next run.
+DISCOVER_PER_RUN = 300
+DISCOVER_MINUTES = 90
 
 
-def discover_pending(dry_run: bool = False, limit: int = DISCOVER_PER_RUN) -> Dict[str, int]:
+def discover_pending(dry_run: bool = False, limit: int = DISCOVER_PER_RUN,
+                     minutes: float = DISCOVER_MINUTES) -> Dict[str, int]:
     """Finds job boards for companies waiting for discovery (status pending_discovery)."""
+    deadline = time.monotonic() + minutes * 60
     waiting = store.companies(["pending_discovery"]) or []
     # never checked first; a company retried after a rate limit goes behind them
     rows = sorted(waiting, key=lambda c: (c.get("source") != "user", c.get("last_checked_at") or "", c.get("created_at") or ""))[:limit]
-    found = 0
+    found = checked = 0
     for c in rows:
+        if time.monotonic() > deadline:
+            break
+        checked += 1
         board = discover_board(c["name"], c.get("domain") or "")
         if board and board.get("retry"):
             if not dry_run:
@@ -75,7 +83,7 @@ def discover_pending(dry_run: bool = False, limit: int = DISCOVER_PER_RUN) -> Di
         fields["last_checked_at"] = store.now_iso()
         if not dry_run:
             store.update_company(c["name"], fields)
-    return {"checked": len(rows), "found": found, "still_waiting": len(waiting) - len(rows)}
+    return {"checked": checked, "found": found, "still_waiting": len(waiting) - checked}
 
 
 def active_boards() -> Dict[str, Dict[str, str]]:
