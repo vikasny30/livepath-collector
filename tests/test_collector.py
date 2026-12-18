@@ -329,3 +329,27 @@ class SitemapBoardTests(unittest.TestCase):
         self.assertTrue(employer_matches("Continental AG", "Continental"))
         self.assertFalse(employer_matches("Randstad", "Sanofi"))
         self.assertFalse(employer_matches("", "Sanofi"))
+
+
+class StoreSafetyTests(unittest.TestCase):
+    def test_statements_unique_per_link_and_words(self):
+        from collector.statements import unique_statements
+        r = lambda name, url, text: {"leader_name": name, "source_url": url, "text": text}
+        rows = [r("Greg Brockman", "https://cnbc.com/a", "First quote here."), r("Greg Brockman", "https://cnbc.com/a", "Second quote."),
+                r("Sean Lie", "https://yahoo.com/x", "Every new generation of models changes the shape of inference"),
+                r("Sean Lie", "https://msn.com/y", "Every new generation of models changes the shape of inference"),
+                r("Sean Lie", "https://tnw.com/z", "Disaggregated solutions let us deliver faster inference.")]
+        out = unique_statements(rows)
+        self.assertEqual([(x["leader_name"], x["source_url"]) for x in out],
+                         [("Greg Brockman", "https://cnbc.com/a"), ("Sean Lie", "https://yahoo.com/x"), ("Sean Lie", "https://tnw.com/z")])
+
+    def test_ai_stops_after_groq_daily_limit(self):
+        from unittest import mock
+        from collector.shared import llm_client
+        resp = mock.Mock(status_code=429, text='{"error":{"message":"Rate limit reached ... requests per day (RPD): Limit 100"}}')
+        with mock.patch.object(llm_client, "llm_enabled", return_value=True), \
+             mock.patch.object(llm_client.requests, "post", return_value=resp) as post, \
+             mock.patch.dict(llm_client._usage, {"day": "", "calls": 0}):
+            self.assertIsNone(llm_client.chat("quotes", [{"role": "user", "content": "x"}]))
+            self.assertIsNone(llm_client.chat("quotes", [{"role": "user", "content": "y"}]))
+        self.assertEqual(post.call_count, 1)

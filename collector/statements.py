@@ -408,6 +408,20 @@ def candidate_articles(leader: Dict, feed_items: List[Dict], hn: FreeSearchBacke
         yield {"title": hit["title"], "url": hit["url"], "published": hit.get("published_at"), "source_type": "hn"}
 
 
+def unique_statements(rows: List[Dict]) -> List[Dict]:
+    """One statement per leader per link (the table's key; a repeat in one write fails the
+    whole write), and one per leader for the same words syndicated across several sites."""
+    out, links, words = [], set(), set()
+    for r in rows:
+        link, said = (r["leader_name"], r["source_url"]), (r["leader_name"], normalize(r["text"])[:160])
+        if link in links or said in words:
+            continue
+        links.add(link)
+        words.add(said)
+        out.append(r)
+    return out
+
+
 def run(leaders: List[Dict], companies: Dict[str, Dict], dry_run: bool = False, max_articles: int = 120,
         max_gdelt: int = 40, recent_leaders: Optional[set] = None) -> Dict[str, int]:
     """`leaders`: [{"name", "company", "bsky"?}]; `companies`: {name: {"domain", "careers_url"}};
@@ -513,5 +527,6 @@ def run(leaders: List[Dict], companies: Dict[str, Dict], dry_run: bool = False, 
             if body and leader["name"].split()[-1].lower() in body.lower():
                 extract_from(leader, art, body)
 
+    rows = unique_statements(rows)
     stored = store.upsert("leader_statements", rows, on_conflict="leader_name,source_url") if rows and not dry_run else 0
     return {"leaders": len(leaders), **counts, "statements_found": len(rows), "stored": stored}

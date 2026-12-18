@@ -71,6 +71,12 @@ def chat(feature: str, messages: List[Dict[str, str]], max_tokens: int = 500, te
             GROQ_URL, json=body, timeout=TIMEOUT_SECONDS,
             headers={"Authorization": f"Bearer {os.environ.get(KEY_ENV, '').strip()}"},
         )
+        if resp.status_code == 429 and "per day" in resp.text:
+            # Groq's own daily limit: every further call today would fail the same way.
+            with _lock:
+                _usage["calls"] = max(_usage["calls"], daily_cap())
+            print(f"[llm] {feature}: Groq's daily request limit is used up; no more AI calls until tomorrow (UTC)")
+            return None
         if resp.status_code != 200:
             print(f"[llm] {feature}: Groq returned HTTP {resp.status_code}: {resp.text[:200]}")
             return None
