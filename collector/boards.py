@@ -92,10 +92,60 @@ def find_workday(domain: str) -> List[str]:
     return []
 
 
+SITEMAP_SEARCH_SECONDS = 60
+
+
+def find_sitemaps(domain: str) -> List[str]:
+    """Sitemaps of the company's careers sites (careers.<domain>, jobs.<domain>, and careers
+    hosts its careers pages link to) that list job pages."""
+    from collector.shared.job_boards import _PROVIDERS as P
+    d = (domain or "").lower().strip().removeprefix("www.")
+    if not d:
+        return []
+    hosts = [f"careers.{d}", f"jobs.{d}", f"www.{d}"]
+    for url in careers_pages(d)[:4]:
+        try:
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0 (compatible; LivePathCollector/1.0)"}, timeout=12)
+        except Exception:
+            continue
+        if r.status_code == 200:
+            hosts.append((requests.utils.urlparse(r.url).hostname or ""))
+            hosts += re.findall(r"https?://((?:careers?|jobs|talent|join)[a-z0-9-]*\.[a-z0-9.-]+)", r.text, re.I)
+    import time
+    deadline = time.monotonic() + SITEMAP_SEARCH_SECONDS
+    found = []
+    for host in dict.fromkeys(h.lower() for h in hosts if h):
+        if time.monotonic() > deadline:
+            break
+        try:
+            robots = requests.get(f"https://{host}/robots.txt", headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+            maps = re.findall(r"(?im)^sitemap:\s*(\S+)", robots.text) if robots.status_code == 200 else []
+        except Exception:
+            maps = []
+        for sm in maps[:3] + [f"https://{host}/sitemap.xml"]:
+            if time.monotonic() > deadline:
+                break
+            urls = P["sitemap"].job_urls(sm)
+            if any(P["sitemap"].leadership_url(u) for u in urls):
+                found.append(sm)
+                break
+        if len(found) >= 2:
+            break
+    return found
+
+
+def employer_matches(employer: str, name: str, domain: str = "") -> bool:
+    """The JobPosting's employer is the company: same name, ignoring legal suffixes."""
+    norm = lambda t: re.sub(r"\b(inc|corp|corporation|company|co|plc|ltd|llc|gmbh|ag|sa|se|nv|group|holdings?)\b\.?|[^a-z0-9]", "", (t or "").lower())
+    e, n = norm(employer), norm(name)
+    return bool(e and n) and (e == n or e.startswith(n) or n.startswith(e) or e == norm((domain or "").split(".")[0]))
+
+
 def discover_board(name: str, domain: str = "", slugs: Optional[List[str]] = None) -> Optional[Dict]:
     """The best board for a company, or None. Prefers the board with the most leadership roles.
     `verified` is False when the postings don't name the company: such a board needs a
-    person to confirm it before it's used."""
+    person to confirm it before it's used. {"retry": True} means the company links a board
+    that couldn't be read this time."""
     best = None
     for slug in slugs or candidate_slugs(name, domain):
         for provider in PROVIDER_ORDER:
@@ -107,10 +157,22 @@ def discover_board(name: str, domain: str = "", slugs: Optional[List[str]] = Non
     if best:
         best["verified"] = mentions_company(best.pop("sample", ""), name, domain)
         return best
+    retry = False
     for slug in find_workday(domain)[:2]:
-        hit = probe("workday", slug)
-        if hit and hit["leadership"] > 0:
-            hit.pop("sample", None)
-            hit["verified"] = True  # linked from the company's own careers page
-            return hit
+        try:
+            raw = _PROVIDERS["workday"].probe_jobs(slug)
+        except Exception:
+            retry = True  # usually Workday's rate limit: try again next run
+            continue
+        if raw:
+            # linked from the company's own careers page, so it is theirs
+            return {"provider": "workday", "slug": slug, "total": len(raw), "leadership": len(raw), "verified": True}
+    if retry:
+        return {"retry": True}
+    for sm in find_sitemaps(domain):
+        p = _PROVIDERS["sitemap"]
+        jobs = p.normalize(name, p.probe_jobs(sm))
+        if jobs:
+            return {"provider": "sitemap", "slug": sm, "total": len(jobs), "leadership": len(jobs),
+                    "verified": any(employer_matches(j["_employer"], name, domain) for j in jobs)}
     return None

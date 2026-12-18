@@ -231,11 +231,11 @@ class WorkdayTests(unittest.TestCase):
         boards = {f"W{i}": {"provider": "workday", "slug": f"w{i}.wd1/S", "last_checked_at": f"2026-12-{10 + i:02d}"} for i in range(5)}
         boards["G"] = {"provider": "greenhouse", "slug": "g"}
         seen = []
-        with mock.patch.object(jobs, "WORKDAY_PER_RUN", 2), \
+        with mock.patch.object(jobs, "SLOW_PER_RUN", 2), \
              mock.patch.object(jobs, "fetch_company_jobs_with_total", side_effect=lambda c, meta: (seen.append(c), ([], 0))[1]):
             out = jobs.run(boards, dry_run=True)
         self.assertEqual(sorted(seen), ["G", "W0", "W1"])
-        self.assertEqual(out["workday_waiting"], 3)
+        self.assertEqual(out["slow_boards_waiting"], 3)
 
 
 class IndustryTests(unittest.TestCase):
@@ -271,3 +271,61 @@ class IndustryTests(unittest.TestCase):
             out = companies.discover_pending(dry_run=True, limit=1)
         self.assertEqual(tried, ["User Co"])
         self.assertEqual(out["still_waiting"], 1)
+
+    def test_rate_limited_board_retried_not_dropped(self):
+        from unittest import mock
+        from collector import boards, companies
+        with mock.patch.object(boards, "probe", return_value=None), \
+             mock.patch.object(boards, "find_workday", return_value=["acme.wd1/Careers"]), \
+             mock.patch.object(boards._PROVIDERS["workday"], "probe_jobs", side_effect=RuntimeError("429")):
+            self.assertEqual(boards.discover_board("Acme", "acme.com"), {"retry": True})
+        updates = []
+        with mock.patch.object(companies.store, "companies", return_value=[{"name": "Acme", "domain": "acme.com"}]), \
+             mock.patch.object(companies, "discover_board", return_value={"retry": True}), \
+             mock.patch.object(companies.store, "update_company", side_effect=lambda n, f: updates.append(f)):
+            companies.discover_pending()
+        self.assertNotIn("status", updates[0])
+
+
+class SitemapBoardTests(unittest.TestCase):
+    PAGE = ('<html><script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage"},'
+            '{"@type":"JobPosting","title":"Director, Software Engineering","datePosted":"2026-12-01","validThrough":"%s",'
+            '"description":"&lt;p&gt;Lead the patient services platform.&lt;/p&gt;","hiringOrganization":{"name":"Sanofi"},'
+            '"jobLocation":[{"address":{"addressLocality":"Cambridge","addressRegion":"MA","addressCountry":"US"}}]}]}</script></html>')
+
+    def test_reads_job_posting_markup(self):
+        from collector.shared.job_boards import SitemapProvider
+        p = SitemapProvider()
+        posting = p.job_posting(self.PAGE % "2099-01-01")
+        job = p.normalize("Sanofi", [{**posting, "_url": "https://jobs.sanofi.com/en/job/cambridge/director-software-engineering/1"}])[0]
+        self.assertEqual((job["title"], job["location"], job["posted_at"]), ("Director, Software Engineering", "Cambridge, MA, US", "2026-12-01T00:00:00Z"))
+        self.assertEqual(job["description_text"], "Lead the patient services platform.")
+        self.assertEqual(job["_employer"], "Sanofi")
+
+    def test_only_leadership_pages_read_and_expired_skipped(self):
+        from unittest import mock
+        from collector.shared.job_boards import SitemapProvider
+        p = SitemapProvider()
+        sitemap = ("<urlset><url><loc>https://jobs.x.com/en/job/nyc/director-data-engineering/1</loc></url>"
+                   "<url><loc>https://jobs.x.com/en/job/nyc/sales-associate/2</loc></url>"
+                   "<url><loc>https://jobs.x.com/en/job/nyc/vice-president-it/3</loc></url>"
+                   "<url><loc>https://jobs.x.com/en/about-us</loc></url></urlset>")
+        pages = {"https://jobs.x.com/sitemap.xml": sitemap,
+                 "https://jobs.x.com/en/job/nyc/director-data-engineering/1": self.PAGE % "2099-01-01",
+                 "https://jobs.x.com/en/job/nyc/vice-president-it/3": self.PAGE % "2020-01-01"}
+        fetched = []
+        def get(url):
+            fetched.append(url)
+            return mock.Mock(text=pages[url]) if url in pages else None
+        with mock.patch.object(p, "_get", side_effect=get), mock.patch("time.sleep"):
+            jobs = p.fetch_raw_jobs("https://jobs.x.com/sitemap.xml")
+        self.assertEqual([j["_url"] for j in jobs], ["https://jobs.x.com/en/job/nyc/director-data-engineering/1"])
+        self.assertNotIn("https://jobs.x.com/en/job/nyc/sales-associate/2", fetched)
+
+    def test_employer_must_be_the_company(self):
+        from collector.boards import employer_matches
+        self.assertTrue(employer_matches("Sanofi", "Sanofi"))
+        self.assertTrue(employer_matches("Johnson & Johnson Inc.", "Johnson & Johnson"))
+        self.assertTrue(employer_matches("Continental AG", "Continental"))
+        self.assertFalse(employer_matches("Randstad", "Sanofi"))
+        self.assertFalse(employer_matches("", "Sanofi"))

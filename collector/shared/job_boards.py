@@ -452,7 +452,125 @@ class WorkdayProvider(JobBoardProvider):
         return results
 
 
-_PROVIDERS = {"greenhouse": GreenhouseProvider(), "lever": LeverProvider(), "ashby": AshbyProvider(), "workday": WorkdayProvider()}
+class SitemapProvider(JobBoardProvider):
+    """Any careers site that lists its job pages in a sitemap and marks each page up as a
+    schema.org JobPosting (what Google for Jobs reads): most custom careers sites, including
+    ones built on Radancy, Phenom or SAP SuccessFactors. The slug is the sitemap URL. Job
+    pages are picked by the title words in their address, so only leadership pages are read."""
+
+    JOB_PATH = re.compile(r"/(?:jobs?|job-details|position|vacanc(?:y|ies)|careers?/job)/", re.I)
+    MAX_PAGES = 40
+    MAX_SITEMAPS = 6
+    PAUSE = 0.5
+
+    def _get(self, url: str) -> Optional[requests.Response]:
+        try:
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0 (compatible; LivePathCollector/1.0)"}, timeout=REQUEST_TIMEOUT * 2)
+            return r if r.status_code == 200 else None
+        except Exception:
+            return None
+
+    def job_urls(self, sitemap_url: str) -> List[str]:
+        """Job page addresses from a sitemap, following a sitemap index a level down."""
+        r = self._get(sitemap_url)
+        if r is None:
+            return []
+        locs = re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", r.text)
+        if "<sitemapindex" in r.text:
+            subs = [u for u in locs if re.search(r"job|career|position|vacanc", u, re.I)] or locs
+            locs = []
+            for sub in subs[:self.MAX_SITEMAPS]:
+                sr = self._get(html.unescape(sub))
+                locs += re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", sr.text) if sr is not None else []
+        return [html.unescape(u) for u in locs if self.JOB_PATH.search(u)]
+
+    @staticmethod
+    def leadership_url(url: str) -> bool:
+        words = re.sub(r"[-_/+%20]+", " ", url.lower())
+        return LEADERSHIP_TITLE_PATTERN.search(words) is not None
+
+    @staticmethod
+    def job_posting(page_html: str) -> Optional[Dict[str, Any]]:
+        """The schema.org JobPosting on a page, or None."""
+        import json as _json
+        for block in re.findall(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>', page_html, re.S | re.I):
+            try:
+                data = _json.loads(block.strip())
+            except Exception:
+                continue
+            stack = [data]
+            while stack:
+                item = stack.pop()
+                if isinstance(item, list):
+                    stack.extend(item)
+                elif isinstance(item, dict):
+                    kind = item.get("@type")
+                    if kind == "JobPosting" or (isinstance(kind, list) and "JobPosting" in kind):
+                        return item
+                    stack.extend(v for k, v in item.items() if k == "@graph")
+        return None
+
+    def fetch_raw_jobs(self, slug: str, max_pages: Optional[int] = None) -> List[Dict[str, Any]]:
+        import time
+        urls = [u for u in dict.fromkeys(self.job_urls(slug)) if self.leadership_url(u)]
+        words = lambda u: re.sub(r"[-_/+]+", " ", u.rsplit("/", 2)[-2] if u.count("/") > 3 else u)
+        urls.sort(key=lambda u: classify_function(words(u)) != "engineering")
+        today = __import__("datetime").date.today().isoformat()
+        jobs = []
+        for url in urls[:self.MAX_PAGES if max_pages is None else max_pages]:
+            r = self._get(url)
+            time.sleep(self.PAUSE)
+            posting = self.job_posting(r.text) if r is not None else None
+            if posting and posting.get("title") and str(posting.get("validThrough") or "9999")[:10] >= today:
+                jobs.append({**posting, "_url": url})
+        return jobs
+
+    def probe_jobs(self, slug: str) -> List[Dict[str, Any]]:
+        return self.fetch_raw_jobs(slug, max_pages=3)
+
+    @staticmethod
+    def _location(posting: Dict[str, Any]) -> str:
+        locs = posting.get("jobLocation") or []
+        locs = locs if isinstance(locs, list) else [locs]
+        out = []
+        for loc in locs:
+            addr = (loc or {}).get("address") or {} if isinstance(loc, dict) else {}
+            if isinstance(addr, dict):
+                country = addr.get("addressCountry")
+                country = country.get("name") if isinstance(country, dict) else country
+                part = ", ".join(x for x in (addr.get("addressLocality"), addr.get("addressRegion"), country) if isinstance(x, str) and x)
+                if part and part not in out:
+                    out.append(part)
+        if str(posting.get("jobLocationType", "")).upper() == "TELECOMMUTE":
+            out.append("Remote")
+        return "; ".join(out[:3])
+
+    def normalize(self, company: str, raw_jobs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        results = []
+        for job in raw_jobs:
+            title = html.unescape(str(job.get("title", ""))).strip()
+            description_text = BeautifulSoup(html.unescape(str(job.get("description") or "")), "html.parser").get_text(" ", strip=True)[:DESCRIPTION_TEXT_LIMIT]
+            posted = str(job.get("datePosted") or "")[:10]
+            results.append({
+                "job_id": str((job.get("identifier") or {}).get("value", "") if isinstance(job.get("identifier"), dict) else job.get("identifier") or job["_url"]),
+                "company": company,
+                "title": title,
+                "location": self._location(job),
+                "department": "",
+                "description_text": description_text,
+                "url": job["_url"],
+                "posted_at": f"{posted}T00:00:00Z" if re.fullmatch(r"\d{4}-\d{2}-\d{2}", posted) else None,
+                "provider": "sitemap",
+                "role_track": classify_role_track(title),
+                "comp_range": extract_comp_range(description_text),
+                "seniority_years_min": extract_seniority_years_min(description_text),
+                "_employer": ((job.get("hiringOrganization") or {}).get("name", "") if isinstance(job.get("hiringOrganization"), dict) else ""),
+            })
+        return results
+
+
+_PROVIDERS = {"greenhouse": GreenhouseProvider(), "lever": LeverProvider(), "ashby": AshbyProvider(), "workday": WorkdayProvider(),
+              "sitemap": SitemapProvider()}
 
 
 def fetch_company_jobs(company: str, limit: int = MAX_JOBS_PER_COMPANY, meta: Dict[str, str] = None) -> List[Dict[str, Any]]:

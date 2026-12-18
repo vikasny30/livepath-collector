@@ -59,10 +59,15 @@ DISCOVER_PER_RUN = 120
 def discover_pending(dry_run: bool = False, limit: int = DISCOVER_PER_RUN) -> Dict[str, int]:
     """Finds job boards for companies waiting for discovery (status pending_discovery)."""
     waiting = store.companies(["pending_discovery"]) or []
-    rows = sorted(waiting, key=lambda c: (c.get("source") != "user", c.get("created_at") or ""))[:limit]
+    # never checked first; a company retried after a rate limit goes behind them
+    rows = sorted(waiting, key=lambda c: (c.get("source") != "user", c.get("last_checked_at") or "", c.get("created_at") or ""))[:limit]
     found = 0
     for c in rows:
         board = discover_board(c["name"], c.get("domain") or "")
+        if board and board.get("retry"):
+            if not dry_run:
+                store.update_company(c["name"], {"last_checked_at": store.now_iso()})
+            continue
         if board:
             found += 1
         fields = ({"provider": board["provider"], "slug": board["slug"], "board_verified": board["verified"],

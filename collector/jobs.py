@@ -7,15 +7,17 @@ from collector.shared import db as signal_store
 from collector.shared.job_boards import fetch_company_jobs_with_total
 
 
-# Workday boards take about two minutes each (the provider paces itself to stay under
-# Workday's rate limit), so each run refreshes the ones checked longest ago, in turns.
-WORKDAY_PER_RUN = 50
+# Workday and careers-site (sitemap) boards take one to two minutes each: Workday paces
+# itself under its rate limit, and a careers site is read one job page at a time. Each run
+# refreshes the ones checked longest ago, in turns.
+SLOW_PROVIDERS = ("workday", "sitemap")
+SLOW_PER_RUN = 60
 
 
 def run(boards: Dict[str, Dict[str, str]], dry_run: bool = False) -> Dict[str, int]:
-    workday = sorted((c for c, m in boards.items() if m.get("provider") == "workday"),
-                     key=lambda c: boards[c].get("last_checked_at") or "")
-    skipped = set(workday[WORKDAY_PER_RUN:])
+    slow = sorted((c for c, m in boards.items() if m.get("provider") in SLOW_PROVIDERS),
+                  key=lambda c: boards[c].get("last_checked_at") or "")
+    skipped = set(slow[SLOW_PER_RUN:])
     boards = {c: m for c, m in boards.items() if c not in skipped}
 
     def one(item):
@@ -39,4 +41,4 @@ def run(boards: Dict[str, Dict[str, str]], dry_run: bool = False) -> Dict[str, i
                     stored += len(jobs)
             if not dry_run:
                 store.update_company(company, {"leadership_total": total, "last_checked_at": store.now_iso()})
-    return {"companies": len(boards), "workday_waiting": len(skipped), "with_roles": companies_ok, "roles_stored": stored, "_job_urls": job_urls}
+    return {"companies": len(boards), "slow_boards_waiting": len(skipped), "with_roles": companies_ok, "roles_stored": stored, "_job_urls": job_urls}
