@@ -17,7 +17,7 @@ LEVER_JOBS_URL = "https://api.lever.co/v0/postings/{slug}?mode=json"
 ASHBY_JOBS_URL = "https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true"
 REQUEST_TIMEOUT = 8
 USER_AGENT = "AthenisJobBoardBot/1.0 (candidate job-market fit research)"
-DESCRIPTION_TEXT_LIMIT = 4000
+DESCRIPTION_TEXT_LIMIT = 10000  # the whole posting; 4000 cut most mid-sentence
 # How many leadership postings per company are stored. The full count is kept separately
 # (fetch_company_jobs_with_total), so the app never shows this limit as if it were a count.
 MAX_JOBS_PER_COMPANY = 60
