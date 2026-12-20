@@ -2,7 +2,7 @@
 import argparse
 import json
 
-STEPS = ("seed", "industries", "verify", "discover", "jobs", "leaders", "audit", "statements", "funding")
+STEPS = ("seed", "industries", "verify", "discover", "jobs", "leaders", "directors", "audit", "statements", "funding")
 
 
 def main() -> None:
@@ -39,6 +39,14 @@ def main() -> None:
         for row in collected:
             known.setdefault(row["company"], []).append(row["name"])
         report["leaders"] = leaders.run(store.companies(["active"]) or [], known, job_urls, args.dry_run)
+        collected = store.rows("leaders") or collected
+
+    if "directors" in steps:
+        from collector import directors
+        known = {c: list(n) for c, n in roster.items()}
+        for row in collected:
+            known.setdefault(row["company"], []).append(row["name"])
+        report["directors"] = directors.run(store.companies(["active"]) or [], known, args.dry_run)
         collected = store.rows("leaders") or collected
 
     if "audit" in steps:
