@@ -18,7 +18,15 @@ from collector.statements import USER_AGENT, article_text, get
 
 ATS_HOSTS = ("greenhouse.io", "lever.co", "ashbyhq.com", "myworkdayjobs.com")
 LEADER_PATHS = ("/about", "/company", "/about-us", "/leadership", "/team", "/company/leadership", "/about/leadership", "/company/about")
-TITLE_PATTERN = re.compile(r"\b(cto|chief technology|chief product|chief ai|chief scientist|vp,? (?:of )?engineering|vice president,? (?:of )?engineering|head of engineering|svp,? engineering|co-?founder)\b", re.I)
+TITLE_PATTERN = re.compile(
+    r"\b(cto|chief technology|chief product|chief ai|chief scientist|chief risk|chief compliance|"
+    r"chief financial|cfo|chief legal|general counsel|chief revenue|chief marketing|cmo|chief people|"
+    r"chief operating|coo|vp,? (?:of )?(?:engineering|product|risk|compliance|finance|legal|sales|marketing|people)|"
+    r"vice president,? (?:of )?(?:engineering|product|risk|compliance|finance|legal|sales|marketing|people)|"
+    r"head of (?:engineering|product|risk|compliance|audit|finance|legal|security)|"
+    r"svp,? (?:engineering|product|risk|compliance|finance|operations)|co-?founder)\b",
+    re.I,
+)
 BSKY_SEARCH = "https://public.api.bsky.app/xrpc/app.bsky.actor.searchActors"
 
 
@@ -57,10 +65,11 @@ def extract_leaders(company: str, page: Dict[str, str]) -> List[Dict[str, str]]:
         "quotes",
         [{"role": "system", "content": "You list people exactly as named in the text. Never add anyone who isn't named there."},
          {"role": "user", "content": (
-             f"From this {company} web page, list the people who lead engineering, technology, AI or product "
-             f"(for example CTO, VP of Engineering, Head of Engineering, Chief Product Officer, technical co-founder). "
+             f"From this {company} web page, list the senior leaders who lead engineering, technology, AI, product, "
+             f"risk, compliance, finance, legal, sales, marketing or people (for example CTO, VP of Engineering, "
+             f"Chief Product Officer, Chief Risk Officer, Chief Compliance Officer, CFO, General Counsel, technical co-founder). "
              f'Reply as JSON: {{"leaders": [{{"name": "...", "title": "..."}}]}}. Use an empty list if none.\n\n{text}')}],
-        max_tokens=400, temperature=0.0, json_mode=True,
+        max_tokens=500, temperature=0.0, json_mode=True,
     )
     try:
         people = json.loads(reply or "{}").get("leaders", [])
@@ -71,7 +80,7 @@ def extract_leaders(company: str, page: Dict[str, str]) -> List[Dict[str, str]]:
         name, title = (p.get("name") or "").strip(), (p.get("title") or "").strip()
         if len(name.split()) >= 2 and name in page["text"] and TITLE_PATTERN.search(title):
             out.append({"name": name, "title": title})
-    return out[:4]
+    return out[:6]
 
 
 def bluesky_handle(name: str, company: str) -> Optional[str]:
