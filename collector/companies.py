@@ -26,15 +26,29 @@ def seed_rows() -> List[Dict]:
 
 
 def load_seed() -> int:
-    """Adds seed companies that aren't in the table yet. Never changes an existing row, so
-    the owner's later edits (status, slug) win."""
+    """Adds seed companies that aren't in the table yet. Never overwrites a company that
+    already has a board, so the owner's later edits (status, slug) win; does activate rows
+    sitting in pending_discovery/no_board with no board yet when seed has a verified one."""
     rows = seed_rows()
     added = store.insert_missing("companies", rows, on_conflict="name")
-    # Fill in a website only where the stored row has none; never replace the owner's value.
-    have = {c["name"]: c.get("domain") for c in (store.companies() or [])}
+    existing = {c["name"]: c for c in (store.companies() or [])}
     for r in rows:
-        if r["domain"] and r["name"] in have and not have[r["name"]]:
-            store.update_company(r["name"], {"domain": r["domain"]})
+        cur = existing.get(r["name"])
+        if not cur:
+            continue
+        updates = {}
+        if r["domain"] and not cur.get("domain"):
+            updates["domain"] = r["domain"]
+        if (r.get("board_verified") and r.get("provider") and r.get("slug")
+                and not cur.get("provider") and cur.get("status") in ("pending_discovery", "no_board", None)):
+            updates.update({
+                "provider": r["provider"],
+                "slug": r["slug"],
+                "board_verified": True,
+                "status": "active",
+            })
+        if updates:
+            store.update_company(r["name"], updates)
     return added
 
 

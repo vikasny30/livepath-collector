@@ -71,10 +71,10 @@ class SeedTests(unittest.TestCase):
     def test_seed_has_100_companies_with_boards(self):
         path = os.path.join(os.path.dirname(__file__), "..", "collector", "seed_companies.json")
         data = json.load(open(path))["companies"]
-        self.assertEqual(len(data), 100)
-        self.assertEqual(len({c["name"] for c in data}), 100)
+        self.assertGreaterEqual(len(data), 130)
+        self.assertEqual(len({c["name"] for c in data}), len(data))
         for c in data:
-            self.assertIn(c["provider"], ("greenhouse", "lever", "ashby"))
+            self.assertIn(c["provider"], ("greenhouse", "lever", "ashby", "workday"))
             self.assertTrue(c["slug"])
         names = {c["name"] for c in data}
         self.assertFalse({"Figure AI", "Neon", "Runway"} & names)
