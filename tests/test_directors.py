@@ -76,5 +76,21 @@ class DirectorExtractionTests(unittest.TestCase):
         self.assertEqual(upserted[0]["source"], "https://databricks.com/blog/inference")
 
 
+class RuleBasedLeaderExtractionTests(unittest.TestCase):
+    def test_extracts_executives_from_leadership_page_without_groq(self):
+        from collector import leaders
+        page_text = (
+            "Executive Leadership\n"
+            "Jane Doe, Chief Technology Officer\n"
+            "Marcus Vance — Chief Risk Officer\n"
+            "Elena Gomez, General Counsel\n"
+            "Former Chief Financial Officer Bob Smith left in 2022."
+        )
+        found = leaders.extract_leaders_rules(page_text)
+        names = [p["name"] for p in found]
+        self.assertEqual(names, ["Jane Doe", "Marcus Vance", "Elena Gomez"])
+        self.assertNotIn("Bob Smith", names)
+
+
 if __name__ == "__main__":
     unittest.main()

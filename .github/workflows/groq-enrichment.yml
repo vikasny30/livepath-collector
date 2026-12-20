@@ -1,0 +1,28 @@
+name: groq-enrichment
+# Offline Groq AI enrichment job, decoupled from the main collector:
+# runs twice a day (and on manual dispatch) to extract verbatim leader quotes from news and
+# podcasts, and fallback-parse leadership pages that plain text rules couldn't read.
+on:
+  schedule:
+    - cron: "47 6,18 * * *"   # twice daily (free Groq tier: 45 calls x 2 = 90/day)
+  workflow_dispatch:
+concurrency:
+  group: groq-enrichment
+  cancel-in-progress: false
+jobs:
+  enrich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m collector --steps leaders,statements
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIVEPATH_AI_FEATURES: quotes
+          LIVEPATH_AI_DAILY_CAP: "45"

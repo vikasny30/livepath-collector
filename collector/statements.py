@@ -450,6 +450,9 @@ def run(leaders: List[Dict], companies: Dict[str, Dict], dry_run: bool = False, 
             for q in found[:2]:
                 keep(leader, q, art["url"], art["title"], art["source_type"], parse_date(art.get("published")))
             return
+        from collector.shared.llm_policy import llm_enabled
+        if not llm_enabled("quotes"):
+            return
         counts["ai_extractions"] += 1
         quote = _extract_real_quote(leader["name"], excerpt(body, leader["name"]))
         time.sleep(PAUSE_BETWEEN_AI_CALLS)

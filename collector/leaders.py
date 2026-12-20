@@ -58,7 +58,76 @@ def leadership_page(domain: str) -> Optional[Dict[str, str]]:
     return None
 
 
+_EXEC_NAME_TOKEN = r"[A-Z][a-zA-Z'’-]{1,22}"
+_EXEC_FULL_NAME = rf"({_EXEC_NAME_TOKEN}\s+{_EXEC_NAME_TOKEN}(?:\s+{_EXEC_NAME_TOKEN})?)"
+_EXEC_BAD_WORDS = {
+    "the", "our", "this", "that", "their", "his", "her", "meet", "about", "join", "contact",
+    "leadership", "executive", "team", "board", "company", "chief", "officer", "president",
+    "vice", "senior", "director", "head", "engineering", "technology", "product", "risk",
+    "compliance", "finance", "legal", "general", "counsel", "sales", "marketing", "people",
+    "operations", "founder", "former", "previously", "learn", "more", "read", "view", "all",
+}
+
+
+def _valid_exec_name(name: str) -> bool:
+    parts = re.sub(r"\s+", " ", (name or "").strip()).split()
+    while len(parts) > 2 and parts[0].lower() in _EXEC_BAD_WORDS:
+        parts = parts[1:]
+    if not 2 <= len(parts) <= 3:
+        return False
+    if any(not p[0].isupper() or len(p) < 2 for p in parts):
+        return False
+    if parts[0].lower() in _EXEC_BAD_WORDS or parts[-1].lower() in _EXEC_BAD_WORDS:
+        return False
+    return True
+
+
+def _clean_exec_name(name: str) -> str:
+    parts = re.sub(r"\s+", " ", (name or "").strip()).split()
+    while len(parts) > 2 and parts[0].lower() in _EXEC_BAD_WORDS:
+        parts = parts[1:]
+    return " ".join(parts)
+
+
+def extract_leaders_rules(text: str) -> List[Dict[str, str]]:
+    """Zero-AI rule-based extractor for executive names + titles directly from a company's
+    live /about or /leadership page. Every person is verbatim-verified against `text`."""
+    if not text:
+        return []
+    out: List[Dict[str, str]] = []
+    seen = set()
+    title_pat = TITLE_PATTERN.pattern
+    patterns = (
+        # "Jane Doe, Chief Technology Officer" / "Jane Doe — VP of Engineering" / "Jane Doe\nCFO"
+        re.compile(rf"\b{_EXEC_FULL_NAME}\s*(?:,|\s*[-–—|]\s*|\n+|\s+is\s+(?:the\s+|our\s+)?)\s*({title_pat}(?:[ ,&/-]+[A-Za-z& ]{{2,30}})?)", re.I),
+        # "Chief Technology Officer Jane Doe"
+        re.compile(rf"\b({title_pat})\s+{_EXEC_FULL_NAME}\b", re.I),
+    )
+    for idx, pat in enumerate(patterns):
+        for m in pat.finditer(text[:12000]):
+            raw_name, raw_title = (m.group(1), m.group(2)) if idx == 0 else (m.group(2), m.group(1))
+            name = _clean_exec_name(raw_name)
+            title = re.sub(r"\s+", " ", (raw_title or "").strip(" ,.-–—|"))[:80]
+            if not _valid_exec_name(name) or name.lower() in seen:
+                continue
+            if name not in text or not TITLE_PATTERN.search(title):
+                continue
+            before = text[max(0, m.start() - 30):m.start()]
+            if re.search(r"\b(former|formerly|previously|ex-)\s*$", before, re.I):
+                continue
+            seen.add(name.lower())
+            out.append({"name": name, "title": title})
+            if len(out) >= 6:
+                return out
+    return out
+
+
 def extract_leaders(company: str, page: Dict[str, str]) -> List[Dict[str, str]]:
+    """Extracts leaders with zero-AI rules first; falls back to Groq only when rules find
+    nothing and AI enrichment is enabled (offline groq-enrichment workflow)."""
+    rule_hits = extract_leaders_rules(page.get("text") or "")
+    if rule_hits:
+        return rule_hits
     from collector.shared import llm_client
     text = page["text"][:6000]
     reply = llm_client.chat(
@@ -119,7 +188,7 @@ def run(companies: List[Dict], known_leaders: Dict[str, List[str]], job_urls: Di
                          "profile_url": f"https://bsky.app/profile/{handle}" if handle else None,
                          "source": page["url"], "verified_at": store.now_iso()})
             print(f"[leaders] {c['name']}: {p['name']}, {p['title']}" + (f" (bsky {handle})" if handle else ""))
-        time.sleep(3)
+        time.sleep(1)
     if rows and not dry_run:
         store.upsert("leaders", rows, on_conflict="company,name")
     return {"companies_scanned": scanned, "leaders_found": len(rows)}
