@@ -252,7 +252,7 @@ def run(
     companies: List[Dict],
     known_leaders: Dict[str, List[str]],
     dry_run: bool = False,
-    max_companies: int = 30,
+    max_companies: int = 60,
 ) -> Dict[str, int]:
     """Collects verified Directors of Engineering into the existing `leaders` table."""
     existing = {(co.lower(), n.lower()) for co, names in (known_leaders or {}).items() for n in names}

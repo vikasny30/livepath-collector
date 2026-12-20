@@ -97,10 +97,13 @@ def bluesky_handle(name: str, company: str) -> Optional[str]:
 
 
 def run(companies: List[Dict], known_leaders: Dict[str, List[str]], job_urls: Dict[str, List[str]],
-        dry_run: bool = False, max_companies: int = 40) -> Dict[str, int]:
-    """`companies`: active company rows; `known_leaders`: {company: [names]} already tracked."""
+        dry_run: bool = False, max_companies: int = 100) -> Dict[str, int]:
+    """`companies`: active company rows; `known_leaders`: {company: [names]} already tracked.
+    Prioritizes companies with the most open leadership roles first so Matches expands where
+    hiring is actually happening."""
     rows, scanned = [], 0
-    for c in companies:
+    prioritized = sorted(companies, key=lambda c: len(job_urls.get(c["name"], [])), reverse=True)
+    for c in prioritized:
         if known_leaders.get(c["name"]) or scanned >= max_companies:
             continue
         scanned += 1
