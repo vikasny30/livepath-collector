@@ -353,3 +353,23 @@ class StoreSafetyTests(unittest.TestCase):
             self.assertIsNone(llm_client.chat("quotes", [{"role": "user", "content": "x"}]))
             self.assertIsNone(llm_client.chat("quotes", [{"role": "user", "content": "y"}]))
         self.assertEqual(post.call_count, 1)
+
+    def test_greenhouse_office_fallback_and_public_page_enrichment(self):
+        from collector.shared.job_boards import GreenhouseProvider, parse_public_posting_page
+        gh = GreenhouseProvider().normalize("Stripe", [{
+            "id": 1, "title": "Engineering Manager, Dashboard",
+            "location": {"name": "N/A"},
+            "offices": [{"name": "US"}],
+            "content": "<p>Lead agents.</p>",
+            "absolute_url": "https://stripe.com/jobs/search?gh_jid=1",
+        }])[0]
+        self.assertEqual(gh["location"], "US")
+
+        stripe_html = """<html><body>
+        <div>Office locations New York, Seattle, South San Francisco HQ Employment type Full time</div>
+        <p>The annual US base salary range for this role is $236,000 - $354,000.</p>
+        </body></html>"""
+        parsed = parse_public_posting_page(stripe_html)
+        self.assertEqual(parsed["comp_range"], {"min": 236000, "max": 354000})
+        self.assertIn("New York", parsed["location"])
+        self.assertIn("Seattle", parsed["location"])
