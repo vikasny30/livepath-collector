@@ -233,6 +233,147 @@ class JobBoardProvider:
         raise NotImplementedError
 
 
+_PLACEHOLDER_LOCATIONS = {"", "n/a", "na", "none", "null", "tbd", "unknown", "multiple", "various", "-"}
+_COARSE_LOCATIONS = {"us", "usa", "united states", "global", "americas", "north america", "emea", "apac"}
+_OFFICE_LOC_RE = re.compile(
+    r"Office locations?\s+([A-Z][^.\n]{2,140}?)(?=\s+(?:Remote locations?|Employment type|Team|Department|Apply|Full time|Part time|About|$))",
+    re.I,
+)
+_REMOTE_LOC_RE = re.compile(
+    r"Remote locations?\s+([A-Z][^.\n]{2,120}?)(?=\s+(?:Office locations?|Employment type|Team|Department|Apply|Full time|Part time|About|$))",
+    re.I,
+)
+_PAGE_ENRICH_USER_AGENT = "Mozilla/5.0 (compatible; LivePathJobBot/1.0; +https://getlivepath.com)"
+_PAGE_ENRICH_CAP_PER_COMPANY = 60
+
+
+def _is_placeholder_location(loc: str) -> bool:
+    return (loc or "").strip().lower() in _PLACEHOLDER_LOCATIONS
+
+
+def _needs_location_enrichment(loc: str) -> bool:
+    low = (loc or "").strip().lower()
+    return low in _PLACEHOLDER_LOCATIONS or low in _COARSE_LOCATIONS
+
+
+def _greenhouse_location(job: Dict[str, Any]) -> str:
+    """Reads Greenhouse's location.name, falling back to offices[] when the board puts
+    'N/A' or blank in location.name (e.g. Stripe)."""
+    raw = ((job.get("location") or {}).get("name") or "").strip()
+    if not _is_placeholder_location(raw):
+        return raw
+    offices = job.get("offices") or []
+    parts: List[str] = []
+    for off in offices:
+        if not isinstance(off, dict):
+            continue
+        val = (off.get("location") or off.get("name") or "").strip()
+        if val and not _is_placeholder_location(val) and val not in parts:
+            parts.append(val)
+    return "; ".join(parts[:3])
+
+
+def parse_public_posting_page(page_html: str) -> Dict[str, Any]:
+    """Extracts disclosed compensation range and office/remote locations from a company's
+    public job posting HTML when its ATS API omitted them (e.g. Stripe's custom careers page).
+    Strictly reads what is openly printed on the page — never fabricates or guesses."""
+    if not page_html:
+        return {}
+    out: Dict[str, Any] = {}
+    posting = SitemapProvider.job_posting(page_html)
+    if posting:
+        loc = SitemapProvider._location(posting)
+        if loc and not _is_placeholder_location(loc):
+            out["location"] = loc
+        base_sal = posting.get("baseSalary") or {}
+        if isinstance(base_sal, dict):
+            val = base_sal.get("value") or {}
+            if isinstance(val, dict) and val.get("minValue") and val.get("maxValue"):
+                try:
+                    lo, hi = int(float(val["minValue"])), int(float(val["maxValue"]))
+                    if lo > hi:
+                        lo, hi = hi, lo
+                    if COMP_MIN_PLAUSIBLE <= lo <= COMP_MAX_PLAUSIBLE and COMP_MIN_PLAUSIBLE <= hi <= COMP_MAX_PLAUSIBLE:
+                        out["comp_range"] = {"min": lo, "max": hi}
+                except (TypeError, ValueError):
+                    pass
+
+    soup = BeautifulSoup(page_html, "html.parser")
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    text = soup.get_text(" ", strip=True)
+    if "comp_range" not in out:
+        comp = extract_comp_range(text)
+        if comp:
+            out["comp_range"] = comp
+    if "location" not in out:
+        loc_parts: List[str] = []
+        m_off = _OFFICE_LOC_RE.search(text)
+        if m_off:
+            cleaned = re.sub(r"\s+HQ\b", "", m_off.group(1)).strip(" ,;")
+            if cleaned:
+                loc_parts.append(cleaned)
+        m_rem = _REMOTE_LOC_RE.search(text)
+        if m_rem:
+            cleaned_r = m_rem.group(1).strip(" ,;")
+            if cleaned_r and "remote" not in cleaned_r.lower():
+                loc_parts.append(f"Remote ({cleaned_r})")
+            elif cleaned_r:
+                loc_parts.append(cleaned_r)
+        if loc_parts:
+            out["location"] = "; ".join(loc_parts)[:180]
+    return out
+
+
+def enrich_jobs_from_public_pages(jobs: List[Dict[str, Any]], max_fetches: int = _PAGE_ENRICH_CAP_PER_COMPANY) -> int:
+    """For boards whose public ATS API leaves location or comp_range blank (e.g. Stripe on
+    Greenhouse), fetches the posting's own public URL to fill missing disclosed facts.
+    Bounded to `max_fetches` per company; any network error is silently ignored."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    candidates = [
+        j for j in jobs
+        if j.get("url")
+        and j.get("provider") in ("greenhouse", "lever", "ashby")
+        and (not j.get("comp_range") or _needs_location_enrichment(j.get("location", "")))
+    ]
+    if not candidates:
+        return 0
+    # Only enrich custom-hosted company pages (e.g. stripe.com/jobs/...) or when location is
+    # missing/coarse — avoids hammering generic Greenhouse/Lever hosted pages that already
+    # gave us their full HTML in the API response.
+    def _worth_fetching(j: Dict[str, Any]) -> bool:
+        url = (j.get("url") or "").lower()
+        is_generic_ats = any(host in url for host in ("boards.greenhouse.io", "job-boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com"))
+        if _needs_location_enrichment(j.get("location", "")):
+            return True
+        return not is_generic_ats
+
+    targets = [j for j in candidates if _worth_fetching(j)][:max_fetches]
+    if not targets:
+        return 0
+
+    def _fetch_one(job: Dict[str, Any]) -> bool:
+        try:
+            r = requests.get(job["url"], headers={"User-Agent": _PAGE_ENRICH_USER_AGENT}, timeout=5)
+            if not r.ok or not r.text:
+                return False
+            parsed = parse_public_posting_page(r.text)
+            changed = False
+            if parsed.get("comp_range") and not job.get("comp_range"):
+                job["comp_range"] = parsed["comp_range"]
+                changed = True
+            if parsed.get("location") and _needs_location_enrichment(job.get("location", "")):
+                job["location"] = parsed["location"]
+                changed = True
+            return changed
+        except Exception:
+            return False
+
+    with ThreadPoolExecutor(max_workers=5) as ex:
+        return sum(1 for ok in ex.map(_fetch_one, targets) if ok)
+
+
 class GreenhouseProvider(JobBoardProvider):
     def fetch_raw_jobs(self, slug: str) -> List[Dict[str, Any]]:
         resp = requests.get(
@@ -253,7 +394,7 @@ class GreenhouseProvider(JobBoardProvider):
             content_html = html.unescape(job.get("content", "") or "")
             description_text = BeautifulSoup(content_html, "html.parser").get_text(separator=" ", strip=True)
             departments = job.get("departments") or []
-            location = (job.get("location") or {}).get("name", "")
+            location = _greenhouse_location(job)
             results.append({
                 "job_id": str(job.get("id", "")),
                 "company": company,
@@ -287,20 +428,38 @@ class LeverProvider(JobBoardProvider):
         for job in raw_jobs:
             categories = job.get("categories") or {}
             title = job.get("text", "")
-            description_text = (job.get("descriptionPlain") or "")[:DESCRIPTION_TEXT_LIMIT]
+            full_desc = job.get("descriptionPlain") or ""
+            extra_text = " ".join(
+                str(x) for x in (
+                    job.get("salaryDescriptionPlain") or "",
+                    job.get("additionalPlain") or "",
+                ) if x
+            )
+            sr = job.get("salaryRange") or {}
+            structured_comp = None
+            if isinstance(sr, dict) and sr.get("min") and sr.get("max"):
+                try:
+                    lo, hi = int(sr["min"]), int(sr["max"])
+                    if lo > hi:
+                        lo, hi = hi, lo
+                    if COMP_MIN_PLAUSIBLE <= lo <= COMP_MAX_PLAUSIBLE and COMP_MIN_PLAUSIBLE <= hi <= COMP_MAX_PLAUSIBLE:
+                        structured_comp = {"min": lo, "max": hi}
+                except (TypeError, ValueError):
+                    structured_comp = None
+            comp_source = f"{extra_text} {full_desc}".strip()
             results.append({
                 "job_id": str(job.get("id", "")),
                 "company": company,
                 "title": title,
                 "location": categories.get("location", ""),
                 "department": categories.get("team", ""),
-                "description_text": description_text,
+                "description_text": full_desc[:DESCRIPTION_TEXT_LIMIT],
                 "url": job.get("hostedUrl", ""),
                 "posted_at": job.get("createdAt"),
                 "provider": "lever",
                 "role_track": classify_role_track(title),
-                "comp_range": extract_comp_range(description_text),
-                "seniority_years_min": extract_seniority_years_min(description_text),
+                "comp_range": structured_comp or extract_comp_range(comp_source),
+                "seniority_years_min": extract_seniority_years_min(full_desc),
             })
         return results
 
@@ -321,25 +480,30 @@ class AshbyProvider(JobBoardProvider):
         results = []
         for job in raw_jobs:
             title = job.get("title", "")
-            description_text = (job.get("descriptionPlain") or "")[:DESCRIPTION_TEXT_LIMIT]
+            full_desc = job.get("descriptionPlain") or ""
             location = job.get("location", "") or ""
             workplace = job.get("workplaceType") or ""
             if workplace and workplace.lower() not in location.lower():
                 location = f"{location} ({workplace})" if location else workplace
-            comp_summary = (job.get("compensation") or {}).get("scrapeableCompensationSalarySummary") or ""
+            comp_obj = job.get("compensation") or {}
+            comp_summary = (
+                comp_obj.get("scrapeableCompensationSalarySummary")
+                or comp_obj.get("compensationTierSummary")
+                or ""
+            )
             results.append({
                 "job_id": str(job.get("id", "")),
                 "company": company,
                 "title": title,
                 "location": location,
                 "department": job.get("department", "") or job.get("team", "") or "",
-                "description_text": description_text,
+                "description_text": full_desc[:DESCRIPTION_TEXT_LIMIT],
                 "url": job.get("jobUrl", ""),
                 "posted_at": job.get("publishedAt"),
                 "provider": "ashby",
                 "role_track": classify_role_track(title),
-                "comp_range": extract_comp_range(comp_summary) or extract_comp_range(description_text),
-                "seniority_years_min": extract_seniority_years_min(description_text),
+                "comp_range": extract_comp_range(comp_summary) or extract_comp_range(full_desc),
+                "seniority_years_min": extract_seniority_years_min(full_desc),
             })
         return results
 
@@ -607,7 +771,9 @@ def fetch_company_jobs_with_total(company: str, limit: int = MAX_JOBS_PER_COMPAN
     jobs = fetch_company_jobs(company, limit=10_000, meta=meta)
     # When the limit bites, keep engineering roles first; the board's own order is arbitrary.
     jobs.sort(key=lambda j: classify_function(j.get("title", "")) != "engineering")
-    return jobs[:limit], len(jobs)
+    selected = jobs[:limit]
+    enrich_jobs_from_public_pages(selected)
+    return selected, len(jobs)
 
 
 _FUNCTION_RULES = [('product', '\\bproduct (manager|management|lead|owner|director)\\b|\\bgroup product\\b|\\bhead of product\\b|\\bvp,? product\\b|\\bvice president,? product\\b|\\bchief product\\b'), ('program', '\\b(technical )?program (manager|management)\\b|\\btpm\\b'), ('design', '\\b(product |ux |ui )?design(er)?\\b(?! (system|engineer))'), ('science', '\\b(data|research|applied) scien(ce|tist)\\b|\\bscientist\\b|\\bchief science\\b'), ('business', '\\b(sales|account executive|account manager|solutions? (consultant|architect)|customer success|marketing|recruit(er|ing)|talent|finance|legal|counsel|people partner|hrbp|business development|partnerships)\\b'), ('engineering', '\\b(engineer|engineering|developer|sre|site reliability|architect|devops|infrastructure|platform|cto|chief technology|technical lead|tech lead|technology)\\b')]
