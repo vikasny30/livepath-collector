@@ -12,6 +12,8 @@ import requests
 from bs4 import BeautifulSoup
 from typing import Dict, List, Any, Optional
 
+from collector.shared import pay
+
 GREENHOUSE_JOBS_URL = "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true"
 LEVER_JOBS_URL = "https://api.lever.co/v0/postings/{slug}?mode=json"
 ASHBY_JOBS_URL = "https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true"
@@ -44,18 +46,6 @@ MANAGEMENT_TRACK_PATTERN = re.compile(
 )
 IC_TRACK_PATTERN = re.compile(r"\b(principal|staff|distinguished|fellow)\b", re.IGNORECASE)
 
-# Pay-transparency laws (CA, CO, NY, WA, and others) mean a real, meaningful share of postings
-# disclose a salary range directly in the description text — genuine structured signal, not
-# something we're inferring or guessing. Matches "$180,000 - $220,000", "$180K-$220K",
-# "$180,000 to $220,000 USD", etc. Sanity-bounded to reject false positives (e.g. a phone
-# number or an unrelated dollar figure) rather than trusting any two numbers near a dash.
-COMP_RANGE_PATTERN = re.compile(
-    r"\$\s?(\d{2,3}(?:,\d{3})?)\s*(k)?\s*(?:-|–|—|to)\s*\$?\s?(\d{2,3}(?:,\d{3})?)\s*(k)?",
-    re.IGNORECASE,
-)
-COMP_MIN_PLAUSIBLE = 30_000
-COMP_MAX_PLAUSIBLE = 2_000_000
-
 # "8+ years", "5-8 years of experience" — a real structured requirement, used only as a floor
 # signal (never a hard filter) since phrasing varies too much to trust as an exact cutoff.
 SENIORITY_YEARS_PATTERN = re.compile(r"\b(\d{1,2})\+?\s*(?:-\s*\d{1,2}\s*)?\+?\s*years?\b", re.IGNORECASE)
@@ -63,39 +53,10 @@ SENIORITY_MIN_PLAUSIBLE = 1
 SENIORITY_MAX_PLAUSIBLE = 30
 
 
-def parse_money(digits: str, k_suffix: Optional[str]) -> int:
-    value = float(digits.replace(",", ""))
-    if k_suffix:
-        value *= 1000
-    return int(value)
-
-
-def extract_comp_range(description_text: str) -> Optional[Dict[str, int]]:
-    """Best-effort {"min": int, "max": int} parsed from a disclosed salary range in the job
-    description, or None if no plausible range is present. Only the first match is used —
-    postings with multiple level-based ranges (e.g. "L4: $X-$Y, L5: $Y-$Z") get the first one,
-    a known limitation rather than an attempt to guess which level applies. Never fabricates a
-    range for a posting that doesn't disclose one."""
-    if not description_text:
-        return None
-    match = COMP_RANGE_PATTERN.search(description_text)
-    if not match:
-        return None
-    lo_digits, lo_k, hi_digits, hi_k = match.groups()
-    try:
-        lo = parse_money(lo_digits, lo_k)
-        hi = parse_money(hi_digits, hi_k)
-        if hi_k and not lo_k and lo < 1000:
-            lo *= 1000
-        elif lo_k and not hi_k and hi < 1000:
-            hi *= 1000
-    except ValueError:
-        return None
-    if lo > hi:
-        lo, hi = hi, lo
-    if not (COMP_MIN_PLAUSIBLE <= lo <= COMP_MAX_PLAUSIBLE and COMP_MIN_PLAUSIBLE <= hi <= COMP_MAX_PLAUSIBLE):
-        return None
-    return {"min": lo, "max": hi}
+def extract_comp_range(description_text: str) -> Optional[Dict[str, Any]]:
+    """{"min", "max", "currency"} from a pay range the posting itself discloses, or None.
+    See pay.py; never a guess."""
+    return pay.parse_range(description_text)
 
 
 def extract_seniority_years_min(description_text: str) -> Optional[int]:
@@ -290,11 +251,11 @@ def parse_public_posting_page(page_html: str) -> Dict[str, Any]:
             val = base_sal.get("value") or {}
             if isinstance(val, dict) and val.get("minValue") and val.get("maxValue"):
                 try:
-                    lo, hi = int(float(val["minValue"])), int(float(val["maxValue"]))
-                    if lo > hi:
-                        lo, hi = hi, lo
-                    if COMP_MIN_PLAUSIBLE <= lo <= COMP_MAX_PLAUSIBLE and COMP_MIN_PLAUSIBLE <= hi <= COMP_MAX_PLAUSIBLE:
-                        out["comp_range"] = {"min": lo, "max": hi}
+                    unit = str(val.get("unitText") or "YEAR").upper()
+                    comp = pay.plausible(int(float(val["minValue"])), int(float(val["maxValue"])),
+                                         pay.currency_code(base_sal.get("currency") or ""))
+                    if comp and unit == "YEAR":
+                        out["comp_range"] = comp
                 except (TypeError, ValueError):
                     pass
 
@@ -439,11 +400,8 @@ class LeverProvider(JobBoardProvider):
             structured_comp = None
             if isinstance(sr, dict) and sr.get("min") and sr.get("max"):
                 try:
-                    lo, hi = int(sr["min"]), int(sr["max"])
-                    if lo > hi:
-                        lo, hi = hi, lo
-                    if COMP_MIN_PLAUSIBLE <= lo <= COMP_MAX_PLAUSIBLE and COMP_MIN_PLAUSIBLE <= hi <= COMP_MAX_PLAUSIBLE:
-                        structured_comp = {"min": lo, "max": hi}
+                    # Lever names the currency; without one it isn't safe to call it dollars.
+                    structured_comp = pay.plausible(int(sr["min"]), int(sr["max"]), pay.currency_code(sr.get("currency") or ""))
                 except (TypeError, ValueError):
                     structured_comp = None
             comp_source = f"{extra_text} {full_desc}".strip()

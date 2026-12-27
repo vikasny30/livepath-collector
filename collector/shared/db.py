@@ -4,6 +4,8 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
+from collector.shared import pay
+
 SUPABASE_PAGE_SIZE = 1000
 _warned_missing_config = False
 _client = None
@@ -70,13 +72,16 @@ def record_job_postings_bulk(company: str, jobs: List[Dict[str, Any]], refresh: 
     shape itself, so callers don't duplicate that mapping."""
     rows = []
     for job in jobs:
-        comp_range = job.get("comp_range") or {}
+        # The table has no currency column: only US dollars go in comp_min/max, and pay in another
+        # currency is kept at the end of the excerpt, where the app reads it.
+        comp_range = job.get("comp_range") if pay.is_usd(job.get("comp_range")) else {}
+        excerpt = (job.get("description_text", "") or "")[:2000]
         rows.append({
             "company": company, "title": job.get("title", "") or "", "url": job.get("url", "") or "",
             "location": job.get("location"), "department": job.get("department"),
             "role_track": job.get("role_track"), "posted_at": job.get("posted_at"),
             "provider": job.get("provider"),
-            "description_excerpt": (job.get("description_text", "") or "")[:2000],
+            "description_excerpt": excerpt + pay.stored_note(job.get("comp_range"), excerpt),
             "comp_min": comp_range.get("min"), "comp_max": comp_range.get("max"),
             "seniority_years_min": job.get("seniority_years_min"),
             "discovered_at": now_iso(),

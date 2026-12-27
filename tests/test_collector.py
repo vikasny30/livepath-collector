@@ -452,6 +452,6 @@ class StoreSafetyTests(unittest.TestCase):
         <p>The annual US base salary range for this role is $236,000 - $354,000.</p>
         </body></html>"""
         parsed = parse_public_posting_page(stripe_html)
-        self.assertEqual(parsed["comp_range"], {"min": 236000, "max": 354000})
+        self.assertEqual(parsed["comp_range"], {"min": 236000, "max": 354000, "currency": "USD"})
         self.assertIn("New York", parsed["location"])
         self.assertIn("Seattle", parsed["location"])
