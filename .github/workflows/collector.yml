@@ -22,6 +22,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m collector
         env:
+          PYTHONUNBUFFERED: "1"   # show progress as it happens
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           LIVEPATH_AI_FEATURES: ""

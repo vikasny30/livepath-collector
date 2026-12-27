@@ -3,6 +3,7 @@ the seed list."""
 import json
 import os
 import unittest
+from unittest import mock
 
 from collector import audit, funding, topics
 from collector.boards import candidate_slugs, mentions_company
@@ -329,6 +330,87 @@ class SitemapBoardTests(unittest.TestCase):
         self.assertTrue(employer_matches("Continental AG", "Continental"))
         self.assertFalse(employer_matches("Randstad", "Sanofi"))
         self.assertFalse(employer_matches("", "Sanofi"))
+
+
+class StatementRunTests(unittest.TestCase):
+    """statements.run with every source stubbed: one article per leader, one quote in it."""
+
+    def _run(self, people, ai_cap=None, fail_on=None, **kw):
+        from collector import statements
+        from collector.shared import llm_client, llm_policy
+        batches, calls = [], {"n": 0}
+        page = mock.Mock(text="page")
+
+        def body(_html):
+            return " ".join(f'"{p["name"]} words that are long enough to count as a real public quote here," said {p["name"]}.'
+                            for p in people)
+
+        def bing(name, company):
+            if name == fail_on:
+                raise KeyboardInterrupt  # the workflow being cancelled
+            return [{"title": "t", "url": f"https://n.example/{name}", "published": statements.datetime.now(
+                statements.timezone.utc).isoformat(), "source_type": "news"}]
+
+        def ai(*_a):
+            calls["n"] += 1
+            return None
+        with mock.patch.multiple(statements, podcast_items=lambda: [], discover_feeds=lambda *_a, **_k: [], index_items=lambda *_a: [],
+                                 candidate_articles=lambda *_a: [], gdelt_articles=lambda *_a: [], bing_news_articles=bing,
+                                 get=lambda *_a, **_k: page, html_of=lambda r: r.text, article_text_from=body,
+                                 PAUSE_BETWEEN_AI_CALLS=0), \
+                mock.patch.object(statements.store, "upsert", side_effect=lambda t, r, on_conflict: batches.append(list(r)) or len(r)), \
+                mock.patch.object(llm_policy, "llm_enabled", return_value=ai_cap is not None), \
+                mock.patch.object(llm_client, "daily_cap", return_value=ai_cap or 0), \
+                mock.patch.object(llm_client, "calls_today", side_effect=lambda: calls["n"]), \
+                mock.patch("collector.shared.quotes._extract_real_quote", side_effect=ai), \
+                (mock.patch.object(statements, "press_quotes", return_value=[]) if ai_cap is not None else mock.MagicMock()):
+            try:
+                report = statements.run(people, {}, **kw)
+            except KeyboardInterrupt:
+                report = None
+        return report, batches, calls["n"]
+
+    PEOPLE = [{"name": f"Person Name{c}", "company": f"Co{c}"} for c in "abcdef"]
+
+    def test_cancelled_run_keeps_what_it_found(self):
+        recent = {p["name"] for p in self.PEOPLE if p["name"] != "Person Namea"}  # a goes first
+        report, batches, _ = self._run(self.PEOPLE[:2], fail_on="Person Nameb", recent_leaders=recent)
+        self.assertIsNone(report)
+        self.assertEqual([r["leader_name"] for b in batches for r in b], ["Person Namea"])
+
+    def test_full_run_saves_everyone_once(self):
+        report, batches, _ = self._run(self.PEOPLE)
+        self.assertEqual(sorted(r["leader_name"] for b in batches for r in b), [p["name"] for p in self.PEOPLE])
+        self.assertEqual((report["stored"], report["statements_found"], report["stopped_early"]), (6, 6, ""))
+
+    def test_stops_when_ai_calls_are_used(self):
+        report, _, calls = self._run(self.PEOPLE, ai_cap=2)
+        self.assertEqual((calls, report["leaders_checked"], report["stopped_early"]), (2, 2, "AI calls used up"))
+
+    def test_time_limit_ends_the_run_normally(self):
+        report, _, _ = self._run(self.PEOPLE, minutes=-1)
+        self.assertEqual((report["leaders_checked"], report["stopped_early"]), (0, "time limit"))
+
+    def test_no_searching_once_the_article_limit_is_reached(self):
+        report, _, _ = self._run(self.PEOPLE, max_articles=2)
+        self.assertEqual((report["articles_read"], report["bing_queries"]), (2, 2))
+
+
+class LeaderBatchTests(unittest.TestCase):
+    def test_batch_keeps_top_hirers_and_varies_the_rest(self):
+        from collector import leaders
+        companies = [{"name": f"C{i}", "domain": "x.example"} for i in range(200)]
+        urls = {f"C{i}": ["u"] * (200 - i) for i in range(200)}
+        batches = []
+        for _ in range(2):
+            seen = []
+            with mock.patch.object(leaders, "company_domain", side_effect=lambda c, u: seen.append(c["name"]) or ""):
+                report = leaders.run(companies, {"C0": ["Known Person"]}, urls, dry_run=True, max_companies=30)
+            self.assertEqual(report["companies_scanned"], 30)
+            batches.append(seen)
+        self.assertNotIn("C0", batches[0])
+        self.assertEqual(batches[0][:10], batches[1][:10])
+        self.assertNotEqual(set(batches[0]), set(batches[1]))
 
 
 class StoreSafetyTests(unittest.TestCase):

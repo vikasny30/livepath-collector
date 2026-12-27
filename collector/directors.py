@@ -54,6 +54,7 @@ _PAT_BEFORE_NAME = re.compile(
 )
 
 _BAD_FIRST_WORDS = {
+    "die", "der", "das",  # German articles: "Die Zeit" is a newspaper, not a person
     "the", "our", "this", "that", "these", "those", "their", "his", "her", "its", "my", "your",
     "as", "in", "at", "on", "by", "for", "with", "from", "to", "of", "and", "or", "but",
     "meet", "about", "join", "hiring", "former", "previously", "senior", "director", "engineering",

@@ -92,5 +92,12 @@ class RuleBasedLeaderExtractionTests(unittest.TestCase):
         self.assertNotIn("Bob Smith", names)
 
 
+class PublicationNameTests(unittest.TestCase):
+    def test_newspaper_is_not_a_person(self):
+        from collector.directors import _valid_name
+        self.assertFalse(_valid_name("Die Zeit"))
+        self.assertTrue(_valid_name("Ron Drongowski"))
+
+
 if __name__ == "__main__":
     unittest.main()
