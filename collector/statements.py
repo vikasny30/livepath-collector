@@ -7,6 +7,7 @@ the AI extractor when its text contains the leader's name, which keeps AI use sm
 extractor (src/research_refresher._extract_real_quote) keeps a quote only when it appears
 word for word in the article. Statements older than MAX_AGE_DAYS are skipped.
 """
+import random
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -423,18 +424,35 @@ def unique_statements(rows: List[Dict]) -> List[Dict]:
 
 
 def run(leaders: List[Dict], companies: Dict[str, Dict], dry_run: bool = False, max_articles: int = 120,
-        max_gdelt: int = 40, recent_leaders: Optional[set] = None) -> Dict[str, int]:
+        max_gdelt: int = 40, recent_leaders: Optional[set] = None, minutes: float = 100) -> Dict[str, int]:
     """`leaders`: [{"name", "company", "bsky"?}]; `companies`: {name: {"domain", "careers_url"}};
     `recent_leaders`: names that already have a statement from the last 90 days (skipped by
-    GDELT, the slowest source)."""
+    GDELT, the slowest source).
+
+    Each leader's statements are saved before moving to the next, so a run that is cut short
+    keeps what it found. Leaders with nothing recent go first, in a new order every run, so the
+    article, AI and time limits don't always stop at the same people. With AI on, the run ends
+    when the day's AI calls are used: the main collector covers everything that needs no AI."""
+    from collector.shared import llm_client
+    from collector.shared.llm_policy import llm_enabled
     from collector.shared.quotes import _extract_real_quote  # needs the "quotes" AI feature
     hn = FreeSearchBackend()
     feeds: Dict[str, List[Dict]] = {}
     seen = set()
-    counts = {"articles_read": 0, "podcast_mentions": 0, "bluesky_posts": 0, "gdelt_queries": 0, "bing_queries": 0,
+    counts = {"leaders_checked": 0, "articles_read": 0, "podcast_mentions": 0, "bluesky_posts": 0, "gdelt_queries": 0, "bing_queries": 0,
               "authored_posts": 0, "press_quotes": 0, "ai_extractions": 0, "companies_with_feeds": 0}
     rows: List[Dict] = []
+    saved = {"found": 0, "stored": 0}
     episodes = podcast_items()
+    deadline = time.monotonic() + minutes * 60
+    leaders = sorted(leaders, key=lambda p: (p["name"] in (recent_leaders or set()), random.random()))
+
+    def save():
+        batch = unique_statements(rows)
+        rows.clear()
+        saved["found"] += len(batch)
+        if batch and not dry_run:
+            saved["stored"] += store.upsert("leader_statements", batch, on_conflict="leader_name,source_url")
 
     def keep(leader, text, url, title, source_type, published):
         rows.append({"company": leader["company"], "leader_name": leader["name"], "text": text, "source_url": url,
@@ -450,7 +468,6 @@ def run(leaders: List[Dict], companies: Dict[str, Dict], dry_run: bool = False, 
             for q in found[:2]:
                 keep(leader, q, art["url"], art["title"], art["source_type"], parse_date(art.get("published")))
             return
-        from collector.shared.llm_policy import llm_enabled
         if not llm_enabled("quotes"):
             return
         counts["ai_extractions"] += 1
@@ -459,7 +476,17 @@ def run(leaders: List[Dict], companies: Dict[str, Dict], dry_run: bool = False, 
         if quote and normalize(quote) in normalize(body) and attributed(body, quote, leader["name"]):
             keep(leader, quote, art["url"], art["title"], art["source_type"], parse_date(art.get("published")))
 
+    stopped = ""
     for leader in leaders:
+        save()  # the previous leader's
+        if time.monotonic() > deadline:
+            stopped = "time limit"
+        elif llm_enabled("quotes") and llm_client.calls_today() >= llm_client.daily_cap():
+            stopped = "AI calls used up"
+        if stopped:
+            print(f"[statements] stopping early: {stopped}")
+            break
+        counts["leaders_checked"] += 1
         company = leader["company"]
         # 1. Bluesky: the leader's own posts.
         if leader.get("bsky"):
@@ -469,6 +496,8 @@ def run(leaders: List[Dict], companies: Dict[str, Dict], dry_run: bool = False, 
                     seen.add((leader["name"], post["url"]))
                     counts["bluesky_posts"] += 1
                     keep(leader, post["text"], post["url"], "Bluesky post", "bluesky", published)
+        if counts["articles_read"] >= max_articles:
+            continue  # anything else found now would go unread, so don't spend time searching
         # 2. Podcast transcripts that name them.
         for ep in episodes:
             named = leader["name"].lower() in (ep["text"] or ep.get("notes", "")).lower()
@@ -530,6 +559,6 @@ def run(leaders: List[Dict], companies: Dict[str, Dict], dry_run: bool = False, 
             if body and leader["name"].split()[-1].lower() in body.lower():
                 extract_from(leader, art, body)
 
-    rows = unique_statements(rows)
-    stored = store.upsert("leader_statements", rows, on_conflict="leader_name,source_url") if rows and not dry_run else 0
-    return {"leaders": len(leaders), **counts, "statements_found": len(rows), "stored": stored}
+    save()
+    return {"leaders": len(leaders), **counts, "statements_found": saved["found"], "stored": saved["stored"],
+            "stopped_early": stopped}

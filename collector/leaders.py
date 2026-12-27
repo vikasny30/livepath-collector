@@ -6,6 +6,7 @@ the page is stored as the source. Also looks each leader up on Bluesky and keeps
 only when the profile's bio names the company.
 """
 import json
+import random
 import re
 import time
 from typing import Dict, List, Optional
@@ -168,13 +169,18 @@ def bluesky_handle(name: str, company: str) -> Optional[str]:
 def run(companies: List[Dict], known_leaders: Dict[str, List[str]], job_urls: Dict[str, List[str]],
         dry_run: bool = False, max_companies: int = 100) -> Dict[str, int]:
     """`companies`: active company rows; `known_leaders`: {company: [names]} already tracked.
-    Prioritizes companies with the most open leadership roles first so Matches expands where
-    hiring is actually happening."""
+    The companies with the most open leadership roles come first; the rest of the batch is drawn
+    at random, so companies with no readable page don't fill every run."""
     rows, scanned = [], 0
-    prioritized = sorted(companies, key=lambda c: len(job_urls.get(c["name"], [])), reverse=True)
+    prioritized = sorted((c for c in companies if not known_leaders.get(c["name"])),
+                         key=lambda c: len(job_urls.get(c["name"], [])), reverse=True)
+    top = max_companies // 3
+    rest = prioritized[top:]
+    random.shuffle(rest)
+    prioritized = prioritized[:top] + rest
     for c in prioritized:
-        if known_leaders.get(c["name"]) or scanned >= max_companies:
-            continue
+        if scanned >= max_companies:
+            break
         scanned += 1
         domain = company_domain(c, job_urls.get(c["name"], []))
         if domain and not c.get("domain") and not dry_run:

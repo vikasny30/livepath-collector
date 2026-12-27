@@ -21,6 +21,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m collector --steps leaders,statements
         env:
+          PYTHONUNBUFFERED: "1"   # show progress as it happens
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
