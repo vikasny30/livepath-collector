@@ -236,11 +236,16 @@ def extract_leaders_rules(text: str) -> List[Dict[str, str]]:
     return out
 
 
-def extract_leaders(company: str, page: Dict[str, str]) -> List[Dict[str, str]]:
+# AI calls one run may spend on leaders. The quotes step shares the same daily allowance and runs
+# after this one, so without a limit it was left with none.
+MAX_AI_CALLS = 10
+
+
+def extract_leaders(company: str, page: Dict[str, str], use_ai: bool = True) -> List[Dict[str, str]]:
     """Extracts leaders with zero-AI rules first; falls back to Groq only when rules find
     nothing and AI enrichment is enabled (offline groq-enrichment workflow)."""
     rule_hits = leaders_from_html(page.get("html") or "", company) or extract_leaders_rules(page.get("text") or "")
-    if rule_hits:
+    if rule_hits or not use_ai:
         return rule_hits
     from collector.shared import llm_client
     text = page["text"][:6000]
@@ -284,7 +289,9 @@ def run(companies: List[Dict], known_leaders: Dict[str, List[str]], job_urls: Di
     """`companies`: active company rows; `known_leaders`: {company: [names]} already tracked.
     Companies added this week come first, then those with the most open leadership roles; the rest of the batch is drawn
     at random, so companies with no readable page don't fill every run."""
+    from collector.shared import llm_client
     rows, scanned = [], 0
+    calls_before = llm_client.calls_today()
     # A garbled name saved by an older version ("Directors Dave Wessinger") doesn't count as known.
     prioritized = sorted((c for c in companies if not any(_name_line(n) for n in known_leaders.get(c["name"], []))),
                          key=lambda c: len(job_urls.get(c["name"], [])), reverse=True)
@@ -307,7 +314,7 @@ def run(companies: List[Dict], known_leaders: Dict[str, List[str]], job_urls: Di
         page = leadership_page(domain, c["name"]) if domain else None
         if not page:
             continue
-        for p in extract_leaders(c["name"], page):
+        for p in extract_leaders(c["name"], page, llm_client.calls_today() - calls_before < MAX_AI_CALLS):
             handle = bluesky_handle(p["name"], c["name"])
             rows.append({"company": c["name"], "name": p["name"], "title": p["title"], "focus": None,
                          "profile_url": f"https://bsky.app/profile/{handle}" if handle else None,

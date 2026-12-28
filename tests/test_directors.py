@@ -133,6 +133,19 @@ class LeadersFromPageTests(unittest.TestCase):
         self.assertEqual(leaders.registrable("www.oaknorth.co.uk"), "oaknorth.co.uk")
         self.assertEqual(leaders.registrable("jobs.acme.com"), "acme.com")
 
+    def test_leaves_ai_calls_for_the_quotes_step(self):
+        from collector import leaders
+        from collector.shared import llm_client
+        used = []
+        page = {"url": "https://a.example/about", "text": "Our CTO", "html": "<p>Our CTO</p>"}
+        with mock.patch.object(leaders, "company_domain", return_value="a.example"), \
+                mock.patch.object(leaders, "leadership_page", return_value=page), \
+                mock.patch.object(leaders.time, "sleep"), \
+                mock.patch.object(llm_client, "calls_today", side_effect=lambda: 7 + len(used)), \
+                mock.patch.object(llm_client, "chat", side_effect=lambda *a, **k: used.append(1) or "{}"):
+            leaders.run([{"name": f"C{i}"} for i in range(30)], {}, {}, dry_run=True)
+        self.assertEqual(len(used), leaders.MAX_AI_CALLS)
+
     def test_new_companies_are_scanned_first(self):
         from collector import leaders
         now = leaders.store.now_iso()
