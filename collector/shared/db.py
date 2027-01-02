@@ -61,6 +61,17 @@ def _upsert_bulk(table: str, rows: List[Dict[str, Any]], on_conflict: str, conte
         client.table(table).upsert(rows, on_conflict=on_conflict, ignore_duplicates=ignore_duplicates).execute()
         return len(rows)
     except Exception as e:
+        # Deploying before the first_seen migration runs must not break
+        # writes: retry once without the new columns.
+        if any("first_seen_at" in r or "last_seen_at" in r for r in rows):
+            stripped = [{k: v for k, v in r.items()
+                         if k not in ("first_seen_at", "last_seen_at")} for r in rows]
+            try:
+                client.table(table).upsert(stripped, on_conflict=on_conflict,
+                                           ignore_duplicates=ignore_duplicates).execute()
+                return len(rows)
+            except Exception:
+                pass
         print(f"[db] bulk write to {table} failed for {context}: {type(e).__name__}: {e}")
         return 0
 
@@ -85,9 +96,14 @@ def record_job_postings_bulk(company: str, jobs: List[Dict[str, Any]], refresh: 
             "comp_min": comp_range.get("min"), "comp_max": comp_range.get("max"),
             "seniority_years_min": job.get("seniority_years_min"),
             "discovered_at": now_iso(),
+            "first_seen_at": now_iso(),
+            "last_seen_at": now_iso(),
         })
     # refresh=True (the collector) rewrites rows that already exist, so discovered_at says when
     # a role was last seen open; the app treats roles not seen recently as closed.
+    # first_seen_at is preserved across refreshes by the DB trigger in livepath-web
+    # supabase/migrations/20270102_job_postings_first_seen.sql, so role age survives
+    # even when the board supplies no posted_at.
     return _upsert_bulk("job_postings", rows, on_conflict="url,company", context=company, ignore_duplicates=not refresh)
 
 
